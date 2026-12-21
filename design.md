@@ -1,7 +1,7 @@
 # 萨尔瓦多农场管理平台软件设计文档
 
 **版本**：v0.1（草案）
-**来源**：原 `managoer.md` 第 3 章“软件设计”迁出为独立文档，采用独立章节编号；需求分析见 `managoer.md`。
+**来源**：软件设计独立成文，采用独立章节编号；需求分析与使用说明见 `README.md`。
 **核心约束**：桌面端为主；不使用 WebView；前后端语言一致（Go 全栈）；移动端延后；先跑通管理闭环，不做大而全 ERP。
 
 ---
@@ -80,10 +80,6 @@ flowchart TB
 | 认证     | **JWT + RBAC**                   | 桌面端登录，角色权限控制                                                    |
 | 部署     | **单机 + PostgreSQL + 对象存储** | 先不上微服务/K8s；后端单二进制                                              |
 
-**不选 Fiber 的原因：** Fiber 基于 fasthttp，裸吞吐高，但农场瓶颈在数据库、报表、图片；脱离 `net/http` 会带来中间件、可观测性、SSE 生态摩擦。Gin 更稳。
-
-**MyGo 风险：** 当前仍属早期框架，组件库社区驱动，需先做 P0 原型验证表格、表单、看板、打包和双平台运行；不满足再评估备选，但不回到 WebView。
-
 ## 5. 模块设计与数据流
 
 **软件模块映射：** M1 需求 → M2 计划 → M3 任务执行 → M4 检查整改 → M5 绩效 → 周复盘回 M2。M6–M13 在 P1/P2 扩展，不改变主闭环。
@@ -138,32 +134,34 @@ flowchart TB
 ## 9. 工程结构
 
 ```text
-farm-platform/
+mancha/
 ├─ cmd/
 │  ├─ server/          # Gin 后端
 │  └─ desktop/         # MyGo 原生桌面端
 ├─ internal/
-│  ├─ platform/        # M0
-│  ├─ demand/          # M1
-│  ├─ plan/            # M2
-│  ├─ task/            # M3
-│  ├─ inspection/      # M4
-│  ├─ performance/     # M5
-│  ├─ inventory/       # M6
-│  ├─ sales/           # M7
-│  ├─ processing/      # M8
-│  ├─ training/        # M9
-│  ├─ people/          # M10
-│  ├─ trial/           # M11
-│  └─ report/          # M12
+│  ├─ platform/        # M0 平台基础
+│  ├─ demand/          # M1 需求与汇总
+│  ├─ plan/            # M2 生产计划与周复盘
+│  ├─ task/            # M3 任务与执行
+│  ├─ upload/          # M3 图片上传
+│  ├─ inspection/      # M4 检查与整改
+│  ├─ performance/     # M5 绩效与看板
+│  ├─ inventory/       # M6 库存与采购
+│  ├─ sales/           # M7 销售与配送
+│  ├─ processing/      # M8 加工管理
+│  ├─ training/        # M9 知识与培训
+│  ├─ people/          # M10 人员与纪律
+│  ├─ trial/           # M11 试种评估
+│  └─ report/          # M12 报表驾驶舱
 ├─ pkg/
 │  ├─ dto/             # 前后端共享结构体
 │  ├─ validate/        # 校验
 │  ├─ errs/            # 错误码
 │  └─ sse/             # 预警推送
 ├─ migrations/         # PostgreSQL 迁移
-├─ deploy/             # 配置/备份/脚本
-└─ docs/
+├─ scripts/            # 冒烟脚本
+├─ deploy/             # 配置/备份脚本
+└─ docs/               # 批次报告与快照（本地产物）
 ```
 
 **原则：** handler 只做参数校验和调用 service；业务逻辑在 service；绩效只读业务数据；库存统一出入库。
@@ -205,6 +203,6 @@ farm-platform/
 
 ## 14. 设计结论
 
-本设计采用 **Go 全栈 + MyGo 原生桌面 UI + Gin 后端 + PostgreSQL + SSE 预警**，满足“桌面为主、不用 WebView、语言一致、移动端延后、工程复杂度可控”的约束。软件定位为管理闭环抓手，P0 先跑通“需求—计划—任务—检查—绩效—复盘”，P1/P2 再扩展库存、加工、培训和餐饮。
+本设计采用 **Go 全栈 + MyGo 原生桌面 UI + Gin 后端 + PostgreSQL + SSE 预警**，满足“桌面为主、不用 WebView、语言一致、移动端延后、工程复杂度可控”的约束。原型阶段重点验证四类界面：地块/品种列表、周计划表格、任务表单、绩效看板；同时验证打包、双平台运行、SSE 推送和 PostgreSQL 链路。
 
-**最大风险是 MyGo 原生 UI 的成熟度，必须先用原型 Gate 验证，再全面投入。** 原型阶段重点验证四类界面：地块/品种列表、周计划表格、任务表单、绩效看板；同时验证打包、双平台运行、SSE 推送和 PostgreSQL 链路。若原型阶段组件缺口可控、性能满足预期，再进入 P0 全面开发。
+软件定位为管理闭环抓手，P0 先跑通“需求—计划—任务—检查—绩效—复盘”，P1/P2 再扩展库存、加工、培训和餐饮。
