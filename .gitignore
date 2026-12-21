@@ -16,6 +16,4 @@ __pycache__/
 *.log
 
 uploads
-docs/*
-!docs/design.md
 exports
