@@ -844,6 +844,96 @@ func (c apiClient) DiningStats() (dto.DiningStats, error) {
 	return out, err
 }
 
+// ===== 运营增强：审计日志 =====
+
+// auditQuery 组装审计日志过滤参数；空值不发送，由服务端取默认。
+func auditQuery(action, entity, userID, from, to, keyword string) url.Values {
+	q := url.Values{}
+	if action != "" {
+		q.Set("action", action)
+	}
+	if entity != "" {
+		q.Set("entity", entity)
+	}
+	if userID != "" {
+		q.Set("user_id", userID)
+	}
+	if from != "" {
+		q.Set("from", from)
+	}
+	if to != "" {
+		q.Set("to", to)
+	}
+	if keyword != "" {
+		q.Set("q", keyword)
+	}
+	return q
+}
+
+func (c apiClient) AuditLogs(action, entity, userID, from, to, keyword string, page, pageSize int) (dto.AuditLogPage, error) {
+	var out dto.AuditLogPage
+	q := auditQuery(action, entity, userID, from, to, keyword)
+	if page > 0 {
+		q.Set("page", strconv.Itoa(page))
+	}
+	if pageSize > 0 {
+		q.Set("page_size", strconv.Itoa(pageSize))
+	}
+	path := "/api/v1/audit-logs"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) AuditFacets() (dto.AuditFacets, error) {
+	var out dto.AuditFacets
+	err := c.do(http.MethodGet, "/api/v1/audit-logs/facets", nil, &out, "")
+	return out, err
+}
+
+// AuditExport 下载审计日志 CSV（接口返回 text/csv 附件，不包 JSON envelope）；返回文件名与内容。
+func (c apiClient) AuditExport(action, entity, userID, from, to, keyword string) (string, []byte, error) {
+	path := "/api/v1/audit-logs/export"
+	if enc := auditQuery(action, entity, userID, from, to, keyword).Encode(); enc != "" {
+		path += "?" + enc
+	}
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("无法连接后端服务：%w", err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return "", nil, err
+	}
+	if resp.StatusCode >= 400 {
+		var env envelope
+		if json.Unmarshal(raw, &env) == nil && env.Message != "" {
+			return "", nil, errors.New(env.Message)
+		}
+		return "", nil, fmt.Errorf("导出失败（HTTP %d）", resp.StatusCode)
+	}
+	name := "audit-logs.csv"
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		if i := strings.Index(cd, `filename="`); i >= 0 {
+			rest := cd[i+len(`filename="`):]
+			if j := strings.Index(rest, `"`); j >= 0 && j > 0 {
+				name = rest[:j]
+			}
+		}
+	}
+	return name, raw, nil
+}
+
 // streamEvents 建立 SSE 长连接，断线后自动重连，直到 ctx 取消。
 // onStatus / onEvent 在读取 goroutine 中回调，调用方需自行切回 UI 主线程。
 func (c apiClient) streamEvents(ctx context.Context, topics string, onStatus func(bool), onEvent func(sse.Event)) {

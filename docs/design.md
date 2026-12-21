@@ -117,6 +117,7 @@ flowchart TB
 - **增量预留**：列表接口支持 `updated_since`、分页；为未来移动端 `/sync` 预留。
 - **图片**：客户端压缩到 300–500KB，上传对象存储，失败重试。
 - **错误码**：统一 `pkg/errs`，前后端共享。
+- **审计日志**：`GET /api/v1/audit-logs`（`user_id`、`action`、`entity`、`from`、`to`、`q`、`page`、`page_size≤100`，按时间倒序分页）、`GET /api/v1/audit-logs/facets`（动作 / 实体 / 操作用户选项与是否含系统写入）、`GET /api/v1/audit-logs/export`（同筛选条件的 CSV，UTF-8 BOM）；权限仅 `audit:view`（场长/老板）。
 
 ## 8. 权限设计
 

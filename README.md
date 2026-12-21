@@ -57,6 +57,7 @@ Tres líneas de negocio: cultivo y cría (hojas verdes de primera y segunda tand
 | M11 Evaluación de ensayos | Lotes experimentales, rendimiento / costo / plagas / aceptación de mercado / valor de resiembra y conclusión | Completado |
 | M12 Panel de informes | Informe semanal, informe mensual, exportación CSV, panel de dirección (agregación en tiempo real de solo lectura) | Completado |
 | M13 Restauración y ocio | Menús y costos, menú diario, inspección sanitaria y rectificación, compras, reservas | Completado |
+| Mejora operativa · Registro de auditoría | Consulta de registros de auditoría: filtros por operador / acción / entidad / rango de fechas / palabra clave, paginación, facetas de filtro y exportación CSV | Completado |
 
 ## Inicio rápido
 
@@ -122,6 +123,7 @@ mancha/
 │  ├─ trial/           # M11 Evaluación de ensayos
 │  ├─ report/          # M12 Panel de informes
 │  └─ dining/          # M13 Restauración y ocio (menús, costos, higiene, compras, reservas)
+│     (platform/audit.go: consulta del registro de auditoría, filtros / facetas / CSV)
 ├─ pkg/                # dto / errs / validate / sse
 ├─ migrations/         # Migraciones de PostgreSQL (embed, se ejecutan por orden de nombre)
 ├─ scripts/smoke.sh    # Prueba de humo de extremo a extremo
@@ -147,4 +149,4 @@ GOOS=darwin GOARCH=arm64 go build -o /tmp/mancha-desktop ./cmd/desktop   # Verif
 
 - Diseño de software (arquitectura, selección tecnológica, modelo de datos, API, permisos, despliegue e hitos): `docs/design.md`
 - Informes de implementación por lote y capturas del escritorio: `docs/` (artefactos locales, no versionados)
-- Hoja de ruta: M0–M13 completados; próximos pasos (móvil, mejoras operativas) a definir
+- Hoja de ruta: M0–M13 y la consulta del registro de auditoría completados; próximos pasos (móvil, mejoras operativas) a definir

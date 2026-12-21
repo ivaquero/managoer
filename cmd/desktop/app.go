@@ -114,6 +114,20 @@ type app struct {
 	diningReservations *ui.Signal[[]dto.DiningReservationDTO]
 	diningStats        *ui.Signal[*dto.DiningStats]
 
+	// 运营增强：审计日志
+	auditLogs       *ui.Signal[[]dto.AuditLogDTO]
+	auditFacets     *ui.Signal[*dto.AuditFacets]
+	auditPage       *ui.Signal[int]
+	auditPages      *ui.Signal[int]
+	auditTotal      *ui.Signal[int]
+	auditAction     *ui.Signal[string]
+	auditEntity     *ui.Signal[string]
+	auditUser       *ui.Signal[string]
+	auditFrom       *ui.Signal[string]
+	auditTo         *ui.Signal[string]
+	auditKeyword    *ui.Signal[string]
+	auditExportPath *ui.Signal[string]
+
 	// 登录表单
 	loginUser  *ui.Signal[string]
 	loginPass  *ui.Signal[string]
@@ -374,6 +388,19 @@ func newApp(baseURL string, offline bool) *app {
 		diningPurchases:    ui.NewSignalFunc([]dto.DiningPurchaseDTO(nil), nil),
 		diningReservations: ui.NewSignalFunc([]dto.DiningReservationDTO(nil), nil),
 		diningStats:        ui.NewSignal[*dto.DiningStats](nil),
+
+		auditLogs:       ui.NewSignalFunc([]dto.AuditLogDTO(nil), nil),
+		auditFacets:     ui.NewSignal[*dto.AuditFacets](nil),
+		auditPage:       ui.NewSignal(1),
+		auditPages:      ui.NewSignal(0),
+		auditTotal:      ui.NewSignal(0),
+		auditAction:     ui.NewSignal(""),
+		auditEntity:     ui.NewSignal(""),
+		auditUser:       ui.NewSignal(""),
+		auditFrom:       ui.NewSignal(""),
+		auditTo:         ui.NewSignal(""),
+		auditKeyword:    ui.NewSignal(""),
+		auditExportPath: ui.NewSignal(""),
 
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
@@ -696,6 +723,18 @@ func (a *app) logout() {
 	a.diningPurchases.Set(nil)
 	a.diningReservations.Set(nil)
 	a.diningStats.Set(nil)
+	a.auditLogs.Set(nil)
+	a.auditFacets.Set(nil)
+	a.auditPage.Set(1)
+	a.auditPages.Set(0)
+	a.auditTotal.Set(0)
+	a.auditAction.Set("")
+	a.auditEntity.Set("")
+	a.auditUser.Set("")
+	a.auditFrom.Set("")
+	a.auditTo.Set("")
+	a.auditKeyword.Set("")
+	a.auditExportPath.Set("")
 	a.ddName.Set("")
 	a.ddPrice.Set("")
 	a.ddCost.Set("")
@@ -787,6 +826,7 @@ func (a *app) reloadAsync() {
 	canPeople := a.can("people:view")
 	canReport := a.can("report:view")
 	canDining := a.can("dining:view")
+	canAudit := a.can("audit:view")
 	cl := a.client
 	go func() {
 		var (
@@ -879,6 +919,8 @@ func (a *app) reloadAsync() {
 		var diningPurchases []dto.DiningPurchaseDTO
 		var diningReservations []dto.DiningReservationDTO
 		var diningStats dto.DiningStats
+		var auditPageData dto.AuditLogPage
+		var auditFacets dto.AuditFacets
 		if canInventory {
 			if invBatches, err = cl.InventoryBatches(""); err != nil {
 				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
@@ -997,6 +1039,21 @@ func (a *app) reloadAsync() {
 			}
 			if diningStats, err = cl.DiningStats(); err != nil {
 				c.Post(func() { a.setNotice("加载餐饮汇总失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canAudit {
+			auditPageNo := a.auditPage.Peek()
+			if auditPageNo < 1 {
+				auditPageNo = 1
+			}
+			action, entity, userID, from, to, keyword := a.auditAction.Peek(), a.auditEntity.Peek(), a.auditUser.Peek(), a.auditFrom.Peek(), a.auditTo.Peek(), a.auditKeyword.Peek()
+			if auditPageData, err = cl.AuditLogs(action, entity, userID, from, to, keyword, auditPageNo, auditPageSize); err != nil {
+				c.Post(func() { a.setNotice("加载审计日志失败："+err.Error(), true) })
+				return
+			}
+			if auditFacets, err = cl.AuditFacets(); err != nil {
+				c.Post(func() { a.setNotice("加载审计筛选项失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -1119,6 +1176,20 @@ func (a *app) reloadAsync() {
 				a.diningPurchases.Set(nil)
 				a.diningReservations.Set(nil)
 				a.diningStats.Set(nil)
+			}
+			if canAudit {
+				af := auditFacets
+				a.auditFacets.Set(&af)
+				a.auditLogs.Set(auditPageData.Items)
+				a.auditTotal.Set(int(auditPageData.Total))
+				a.auditPages.Set(auditPageData.Pages)
+				a.auditPage.Set(auditPageData.Page)
+			} else {
+				a.auditFacets.Set(nil)
+				a.auditLogs.Set(nil)
+				a.auditTotal.Set(0)
+				a.auditPages.Set(0)
+				a.auditPage.Set(1)
 			}
 			if a.soCustomer.Peek() == "" && len(salesCustomers) > 0 {
 				a.soCustomer.Set(strconv.FormatInt(salesCustomers[0].ID, 10))

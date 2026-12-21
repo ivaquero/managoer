@@ -415,19 +415,27 @@ func (a *app) exportReport(kind, period string) {
 		a.setNotice("导出报表失败："+err.Error(), true)
 		return
 	}
-	dir := "exports"
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		a.setNotice("创建导出目录失败："+err.Error(), true)
-		return
-	}
-	path := filepath.Join(dir, name)
-	if abs, aerr := filepath.Abs(path); aerr == nil {
-		path = abs
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	path, err := saveExportFile(name, data)
+	if err != nil {
 		a.setNotice("写入导出文件失败："+err.Error(), true)
 		return
 	}
 	a.reportExportPath.Set(path)
 	a.setNotice("报表已导出："+path, false)
+}
+
+// saveExportFile 将导出内容写入当前工作目录的 exports/ 下并返回绝对路径。
+func saveExportFile(name string, data []byte) (string, error) {
+	dir := "exports"
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
 }

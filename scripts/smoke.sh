@@ -1026,3 +1026,75 @@ test "$CODE_DN_WORKER_POST" = "403"
 CODE_DN_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/dining/stats" -H "Authorization: Bearer $TOKEN_E")"
 echo "employee dining stats => http $CODE_DN_EMP (expect 403)"
 test "$CODE_DN_EMP" = "403"
+
+say "运营增强：审计日志（分页 / 过滤 / 筛选项 / CSV / 403）"
+curl -sf "$BASE/api/v1/audit-logs?page=1&page_size=5" -H "$AUTH" >"$TMP/ad_p1.json"
+python - "$TMP/ad_p1.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+items=d["items"]
+print("audit logs:", "total", d["total"], "page", d["page"], "/", d["pages"], "size", d["page_size"], "items", len(items))
+assert d["page"]==1 and d["page_size"]==5 and len(items)>=1 and d["total"]>=len(items)
+assert d["pages"]==(d["total"]+4)//5
+for i,it in enumerate(items):
+    assert it["id"]>0 and it["action"] and it["created_at"]
+    if i>0:
+        assert items[i-1]["created_at"]>=it["created_at"]
+print("first:", items[0]["user_name"], items[0]["action"], items[0]["entity"], items[0]["entity_id"])
+PY
+curl -sf "$BASE/api/v1/audit-logs?action=auth.login&q=boss&page_size=10" -H "$AUTH" >"$TMP/ad_f.json"
+python - "$TMP/ad_f.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("filtered audit logs:", d["total"], "items", len(d["items"]))
+assert d["total"]>=1 and len(d["items"])>=1
+for it in d["items"]:
+    assert it["action"]=="auth.login" and "boss" in json.dumps(it["detail"], ensure_ascii=False)
+PY
+curl -sf "$BASE/api/v1/audit-logs?from=$TODAY&to=$TODAY&user_id=1&page_size=5" -H "$AUTH" >"$TMP/ad_d.json"
+python - "$TMP/ad_d.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("today boss audit logs:", d["total"])
+assert d["total"]>=1
+for it in d["items"]:
+    assert it["user_id"]==1
+PY
+CODE_AD_PAGE="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/audit-logs?page_size=101" -H "$AUTH")"
+echo "audit page_size=101 => http $CODE_AD_PAGE (expect 400)"
+test "$CODE_AD_PAGE" = "400"
+CODE_AD_RANGE="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/audit-logs?from=2026-12-22&to=2026-12-21" -H "$AUTH")"
+echo "audit from>to => http $CODE_AD_RANGE (expect 400)"
+test "$CODE_AD_RANGE" = "400"
+curl -sf "$BASE/api/v1/audit-logs/facets" -H "$AUTH" >"$TMP/ad_facets.json"
+python - "$TMP/ad_facets.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("audit facets:", "actions", len(d["actions"]), "entities", len(d["entities"]), "users", len(d["users"]), "has_system", d["has_system"])
+assert len(d["actions"])>=1 and "auth.login" in d["actions"]
+assert len(d["entities"])>=1 and "user" in d["entities"]
+assert any(u["id"]==1 and u["name"] for u in d["users"])
+PY
+curl -sf -D "$TMP/ad_csv.h" -o "$TMP/ad.csv" "$BASE/api/v1/audit-logs/export?action=auth.login&q=boss" -H "$AUTH"
+python - "$TMP/ad_csv.h" "$TMP/ad.csv" <<'PY'
+import csv,io,sys
+h=open(sys.argv[1],encoding="latin-1").read(); raw=open(sys.argv[2],"rb").read()
+print("audit export headers:", [l for l in h.splitlines() if l.lower().startswith(("content-type","content-disposition"))])
+assert "mancha-audit-" in h and ".csv" in h and "text/csv" in h.lower()
+assert raw[:3]==b"\xef\xbb\xbf", "审计 CSV 应带 UTF-8 BOM"
+rows=list(csv.reader(io.StringIO(raw[3:].decode("utf-8"))))
+assert rows[0]==["日志ID","时间","操作人","角色","动作","实体","实体ID","详情"], rows[0]
+assert len(rows)>=2
+assert all(r[4]=="auth.login" for r in rows[1:])
+assert any("boss" in r[7] for r in rows[1:])
+print("audit csv rows:", len(rows)-1)
+PY
+CODE_AD_WORKER="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/audit-logs" -H "Authorization: Bearer $TOKEN_W")"
+echo "worker audit logs => http $CODE_AD_WORKER (expect 403)"
+test "$CODE_AD_WORKER" = "403"
+CODE_AD_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/audit-logs/facets" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee audit facets => http $CODE_AD_EMP (expect 403)"
+test "$CODE_AD_EMP" = "403"
+CODE_AD_WORKER_EXPORT="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/audit-logs/export" -H "Authorization: Bearer $TOKEN_W")"
+echo "worker audit export => http $CODE_AD_WORKER_EXPORT (expect 403)"
+test "$CODE_AD_WORKER_EXPORT" = "403"

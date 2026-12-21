@@ -31,6 +31,9 @@ func (h *Handlers) RegisterRoutes(api *gin.RouterGroup, protected *gin.RouterGro
 	protected.GET("/plots", RequirePerm(PermPlatformRead), h.ListPlots)
 	protected.GET("/varieties", RequirePerm(PermPlatformRead), h.ListVarieties)
 	protected.GET("/events", h.Events)
+	protected.GET("/audit-logs", RequirePerm(PermAuditView), h.ListAuditLogs)
+	protected.GET("/audit-logs/facets", RequirePerm(PermAuditView), h.AuditFacets)
+	protected.GET("/audit-logs/export", RequirePerm(PermAuditView), h.ExportAuditLogs)
 }
 
 // Login 校验账号密码并签发 JWT。

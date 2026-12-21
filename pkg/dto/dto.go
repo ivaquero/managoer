@@ -1337,3 +1337,42 @@ type DiningStats struct {
 	ReservationUpcoming    int      `json:"reservation_upcoming"`
 	ReservationUpcomingPax int      `json:"reservation_upcoming_pax"`
 }
+
+// ===== 运营增强：审计日志 =====
+
+// AuditLogDTO 是一条关键写操作的留痕记录；user_id 为空表示系统写入。
+type AuditLogDTO struct {
+	ID        int64           `json:"id"`
+	UserID    *int64          `json:"user_id"`
+	UserName  string          `json:"user_name"`
+	UserRole  string          `json:"user_role"`
+	Action    string          `json:"action"`
+	Entity    string          `json:"entity"`
+	EntityID  string          `json:"entity_id"`
+	Detail    json.RawMessage `json:"detail"`
+	CreatedAt time.Time       `json:"created_at"`
+}
+
+// AuditLogPage 是审计日志分页结果；Items 为按时间倒序的当前页。
+type AuditLogPage struct {
+	Items    []AuditLogDTO `json:"items"`
+	Total    int64         `json:"total"`
+	Page     int           `json:"page"`
+	PageSize int           `json:"page_size"`
+	Pages    int           `json:"pages"`
+}
+
+// AuditUserOption 是审计筛选中的操作用户选项。
+type AuditUserOption struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Role string `json:"role"`
+}
+
+// AuditFacets 返回审计筛选可选项：动作、实体、有留痕的用户，以及是否存在系统写入。
+type AuditFacets struct {
+	Actions   []string          `json:"actions"`
+	Entities  []string          `json:"entities"`
+	Users     []AuditUserOption `json:"users"`
+	HasSystem bool              `json:"has_system"`
+}

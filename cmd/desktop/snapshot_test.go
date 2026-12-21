@@ -340,6 +340,15 @@ func TestSnapshots(t *testing.T) {
 	tdn.Frame()
 	save("20-dining-detail", tdn)
 	tdn.Close()
+
+	// 运营增强 · 审计日志：筛选、分页与操作流水表。
+	au := auditFixture("audit:view")
+	tau := ui.NewTester(au.root, 1360, 860)
+	if err := tau.Click("审计日志"); err != nil {
+		t.Fatal(err)
+	}
+	save("21-audit", tau)
+	tau.Close()
 }
 
 func ptrTimeLocal(t time.Time) *time.Time { return &t }
