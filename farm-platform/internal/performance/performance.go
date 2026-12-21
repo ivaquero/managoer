@@ -8,8 +8,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"farm-platform/internal/inventory"
 	"farm-platform/internal/plan"
 	"farm-platform/internal/platform"
+	"farm-platform/internal/processing"
+	"farm-platform/internal/trial"
 	"farm-platform/pkg/dto"
 	"farm-platform/pkg/errs"
 )
@@ -103,7 +106,20 @@ func (s *Service) Summary(week string) (dto.DashboardSummary, error) {
 	if rs.Submitted > 0 {
 		out.Warnings = append(out.Warnings, fmt.Sprintf("待复查整改 %d 项", rs.Submitted))
 	}
-	// 损耗率、质量合格率、试种成功率依赖 M6/M8/M11（P1 扩展），Gate 阶段返回空值。
+	// M6/M8/M11 的 P1 指标：只读业务流水实时聚合，无数据时保留 nil。
+	loss, err := (&inventory.Service{DB: s.DB}).LossRate()
+	if err != nil {
+		return out, err
+	}
+	quality, err := (&processing.Service{DB: s.DB}).QualityPassRate()
+	if err != nil {
+		return out, err
+	}
+	success, err := (&trial.Service{DB: s.DB}).SuccessRate()
+	if err != nil {
+		return out, err
+	}
+	out.LossRate, out.QualityPassRate, out.TrialSuccessRate = loss, quality, success
 	return out, nil
 }
 

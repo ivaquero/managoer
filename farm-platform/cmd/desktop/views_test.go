@@ -176,6 +176,7 @@ func fixtureApp() *app {
 		Week: "2026-W52", LeafSupplyRate: 0.75, LeafItems: 4, LeafMet: 3, ShortageCount: 1,
 		TaskOnTimeRate: 0.5, TasksTotal: 7, TasksDone: 2, TasksOverdue: 2, ExecRecordRate: 1,
 		RectOnTimeRate: 1, RectTotal: 3, RectClosed: 1, RectOpen: 2, RectSubmitted: 1, RectOverdue: 0,
+		LossRate: ptrFloatLocal(0.08), QualityPassRate: ptrFloatLocal(0.5), TrialSuccessRate: ptrFloatLocal(0.667),
 		Warnings: []string{
 			"断档预警：上海青 缺口 30.0 kg",
 			"供应偏紧：空心菜 安全库存将被消耗",

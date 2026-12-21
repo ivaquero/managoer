@@ -5,13 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"farm-platform/pkg/dto"
 )
 
-func ptrInt64Local(v int64) *int64 { return &v }
+func ptrInt64Local(v int64) *int64     { return &v }
+func ptrFloatLocal(v float64) *float64 { return &v }
 
 // TestSnapshots 用 ui.NewTester 的无窗口渲染能力导出各页面截图，作为原型 Gate 的视觉留档。
 // 运行：go test ./cmd/desktop -run TestSnapshots
@@ -129,4 +131,36 @@ func TestSnapshots(t *testing.T) {
 	}
 	save("09-week-review", te)
 	te.Close()
+
+	// P1 模块页面：M6 库存 / M8 加工 / M11 试种。
+	f := fixtureApp()
+	f.invBatches.Set([]dto.InventoryBatchDTO{
+		{ID: 1, BatchCode: "B-260101-01", Kind: "produce", VarietyName: "小白菜", Source: "harvest", Unit: "kg", InKg: 100, OutKg: 20, LossKg: 8, BalanceKg: 72},
+		{ID: 2, BatchCode: "B-251228-03", Kind: "input", Name: "生物农药", Source: "purchase", Unit: "kg", InKg: 50, BalanceKg: 50},
+	})
+	f.invMovements.Set([]dto.InventoryMovementDTO{
+		{ID: 1, BatchID: 1, MovementType: "in", Quantity: 100, HappenedAt: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), RefType: "harvest", Note: "采收入库"},
+		{ID: 2, BatchID: 1, MovementType: "loss", Quantity: 8, HappenedAt: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), RefType: "manual", Note: "运输损耗"},
+		{ID: 3, BatchID: 1, MovementType: "out", Quantity: 20, HappenedAt: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), RefType: "sale", Note: "销售出库"},
+	})
+	f.procBatches.Set([]dto.ProcessingBatchDTO{
+		{ID: 1, BatchCode: "P-260101-01", Title: "小白菜净菜加工", VarietyName: "小白菜", InputKg: 80, OutputKg: 60, YieldRate: 0.75, CheckResult: "passed", Cost: 120, ProducedOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+		{ID: 2, BatchCode: "P-251230-02", Title: "小白菜腌菜试制", VarietyName: "小白菜", InputKg: 12, OutputKg: 8, YieldRate: 0.6667, CheckResult: "failed", Cost: 45, ProducedOn: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)},
+	})
+	f.trialBatches.Set([]dto.TrialBatchDTO{
+		{ID: 1, TrialCode: "T-260101-01", Title: "韭菜试种", VarietyName: "韭菜", YieldKg: 320, Cost: 180, PestScore: 1, MarketScore: 4, ReplantValue: 4, Result: "success"},
+		{ID: 2, TrialCode: "T-251215-02", Title: "葱香菜试种", VarietyName: "葱", YieldKg: 210, Cost: 150, PestScore: 2, MarketScore: 3, ReplantValue: 5, Result: "success"},
+		{ID: 3, TrialCode: "T-251201-03", Title: "大田作物试种", VarietyName: "大田作物", YieldKg: 90, Cost: 200, PestScore: 5, MarketScore: 2, ReplantValue: 1, Result: "failed"},
+		{ID: 4, TrialCode: "T-260120-04", Title: "柠檬盆栽试种", VarietyName: "柠檬", Cost: 60, Result: "pending"},
+	})
+	tf := ui.NewTester(f.root, 1360, 860)
+	for _, tc := range []struct{ label, name string }{
+		{"库存与采购", "10-inventory"}, {"加工管理", "11-processing"}, {"试种评估", "12-trial"},
+	} {
+		if err := tf.Click(tc.label); err != nil {
+			t.Fatal(err)
+		}
+		save(tc.name, tf)
+	}
+	tf.Close()
 }

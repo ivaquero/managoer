@@ -15,10 +15,13 @@ import (
 
 	"farm-platform/internal/demand"
 	"farm-platform/internal/inspection"
+	"farm-platform/internal/inventory"
 	"farm-platform/internal/performance"
 	"farm-platform/internal/plan"
 	"farm-platform/internal/platform"
+	"farm-platform/internal/processing"
 	"farm-platform/internal/task"
+	"farm-platform/internal/trial"
 	"farm-platform/internal/upload"
 	"farm-platform/pkg/sse"
 )
@@ -69,6 +72,9 @@ func main() {
 	upload.RegisterRoutes(r, protected, db, cfg.UploadDir)
 	inspection.RegisterRoutes(protected, db, hub)
 	performance.RegisterRoutes(protected, db)
+	inventory.RegisterRoutes(protected, db)
+	processing.RegisterRoutes(protected, db)
+	trial.RegisterRoutes(protected, db)
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

@@ -107,6 +107,11 @@ func (a *app) shell() {
 				ui.SidebarItem("inspect", nil, "检查整改")
 				ui.SidebarItem("dashboard", nil, "绩效看板")
 			})
+			ui.SidebarSection("P1 扩展", nil, func() {
+				ui.SidebarItem("inventory", nil, "库存与采购")
+				ui.SidebarItem("processing", nil, "加工管理")
+				ui.SidebarItem("trial", nil, "试种评估")
+			})
 		}).Label("功能导航").Style(s.Of(s.Width(200), s.Height(s.Fill), s.Shrink(0),
 			s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)))
 
@@ -126,6 +131,12 @@ func (a *app) shell() {
 						a.inspectPage()
 					case "dashboard":
 						a.dashboardPage()
+					case "inventory":
+						a.inventoryPage()
+					case "processing":
+						a.processingPage()
+					case "trial":
+						a.trialPage()
 					default:
 						a.plotsPage()
 					}
@@ -259,152 +270,172 @@ func countOverdue(tasks []dto.TaskDTO) int {
 func (a *app) dashboardPage() {
 	ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(18), s.Gap(14))).Children(func() {
-		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Text("绩效看板").Style(textTitle)
-			ui.Text(func() string { return a.week.Get() + " · 只读业务数据实时汇总" }).Style(textMuted)
-		})
-
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			kpiCard("叶菜周供应达成率", func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "—"
-				}
-				return pctText(d.LeafSupplyRate)
-			}, func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "第一梯队有需求品种，供应达标 / 总项数"
-				}
-				return fmt.Sprintf("第一梯队 %d 项，达标 %d 项（无需求不计入）", d.LeafItems, d.LeafMet)
-			}, func() s.Attr { return s.TextColor(a.dashColor(a.leafRate())) })
-
-			kpiCard("断档次数", func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "—"
-				}
-				return strconv.Itoa(d.ShortageCount)
-			}, func() string { return "周内出现供应缺口的品种数（含未排产）" }, func() s.Attr {
-				if a.dashboard.Peek() != nil && a.dashboard.Peek().ShortageCount > 0 {
-					return s.TextColor(s.Palette.Danger)
-				}
-				return s.TextColor(s.Palette.Text)
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Text("绩效看板").Style(textTitle)
+				ui.Text(func() string { return a.week.Get() + " · 只读业务数据实时汇总" }).Style(textMuted)
 			})
 
-			kpiCard("任务按时完成率", func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "—"
-				}
-				return pctText(d.TaskOnTimeRate)
-			}, func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "按时完成 / 已完成"
-				}
-				return fmt.Sprintf("已完成 %d 项，共 %d 项", d.TasksDone, d.TasksTotal)
-			}, func() s.Attr { return s.TextColor(s.Palette.Text) })
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				kpiCard("叶菜周供应达成率", func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "—"
+					}
+					return pctText(d.LeafSupplyRate)
+				}, func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "第一梯队有需求品种，供应达标 / 总项数"
+					}
+					return fmt.Sprintf("第一梯队 %d 项，达标 %d 项（无需求不计入）", d.LeafItems, d.LeafMet)
+				}, func() s.Attr { return s.TextColor(a.dashColor(a.leafRate())) })
 
-			kpiCard("逾期未完成任务", func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "—"
-				}
-				return strconv.Itoa(d.TasksOverdue)
-			}, func() string { return "截止日已过且未完成" }, func() s.Attr {
-				if a.dashboard.Peek() != nil && a.dashboard.Peek().TasksOverdue > 0 {
-					return s.TextColor(s.Palette.Danger)
-				}
-				return s.TextColor(s.Palette.Text)
-			})
-		})
+				kpiCard("断档次数", func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "—"
+					}
+					return strconv.Itoa(d.ShortageCount)
+				}, func() string { return "周内出现供应缺口的品种数（含未排产）" }, func() s.Attr {
+					if a.dashboard.Peek() != nil && a.dashboard.Peek().ShortageCount > 0 {
+						return s.TextColor(s.Palette.Danger)
+					}
+					return s.TextColor(s.Palette.Text)
+				})
 
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			kpiCard("执行记录完成率", func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "—"
-				}
-				return pctText(d.ExecRecordRate)
-			}, func() string { return "已完成任务中带执行记录的比例" }, func() s.Attr { return s.TextColor(s.Palette.Text) })
+				kpiCard("任务按时完成率", func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "—"
+					}
+					return pctText(d.TaskOnTimeRate)
+				}, func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "按时完成 / 已完成"
+					}
+					return fmt.Sprintf("已完成 %d 项，共 %d 项", d.TasksDone, d.TasksTotal)
+				}, func() s.Attr { return s.TextColor(s.Palette.Text) })
 
-			kpiCard("整改按期销项率", func() string {
-				d := a.dashboard.Get()
-				if d == nil || d.RectClosed == 0 {
-					return "—"
-				}
-				return pctText(d.RectOnTimeRate)
-			}, func() string {
-				d := a.dashboard.Get()
-				if d == nil {
-					return "已销项且复查日期 ≤ 期限 / 已销项"
-				}
-				return fmt.Sprintf("已销项 %d 项，未销项 %d 项，逾期 %d 项", d.RectClosed, d.RectOpen, d.RectOverdue)
-			}, func() s.Attr {
-				if d := a.dashboard.Peek(); d != nil && d.RectOverdue > 0 {
-					return s.TextColor(s.Palette.Danger)
-				}
-				return s.TextColor(s.Palette.Text)
+				kpiCard("逾期未完成任务", func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "—"
+					}
+					return strconv.Itoa(d.TasksOverdue)
+				}, func() string { return "截止日已过且未完成" }, func() s.Attr {
+					if a.dashboard.Peek() != nil && a.dashboard.Peek().TasksOverdue > 0 {
+						return s.TextColor(s.Palette.Danger)
+					}
+					return s.TextColor(s.Palette.Text)
+				})
 			})
 
-			kpiCard("损耗率", func() string { return "—" }, func() string { return "依赖 M6 库存（P1 接入）" }, func() s.Attr { return s.TextColor(s.Palette.TextMuted) })
-			kpiCard("质量合格率", func() string { return "—" }, func() string { return "依赖 M6/M8（P1 接入）" }, func() s.Attr { return s.TextColor(s.Palette.TextMuted) })
-			kpiCard("试种成功率", func() string { return "—" }, func() string { return "依赖 M11 试种评估（P1 接入）" }, func() s.Attr { return s.TextColor(s.Palette.TextMuted) })
-		})
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				kpiCard("执行记录完成率", func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "—"
+					}
+					return pctText(d.ExecRecordRate)
+				}, func() string { return "已完成任务中带执行记录的比例" }, func() s.Attr { return s.TextColor(s.Palette.Text) })
 
-		// M5 绩效明细：按人/地块/品种下钻，只读业务数据。
-		card(s.Grow(1), s.MinHeight(140)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text("绩效明细 · 按责任人").Style(textH2)
-				ui.Text("任务/执行/整改口径与看板一致").Style(textMuted)
-			})
-			perfTable(a.perfByUser, false)
-		})
-		card(s.Grow(1), s.MinHeight(140)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text("绩效明细 · 按地块").Style(textH2)
-				ui.Text("仅统计归属到计划行的任务").Style(textMuted)
-			})
-			perfTable(a.perfByPlot, false)
-		})
-		card(s.Grow(1), s.MinHeight(140)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text("绩效明细 · 按品种").Style(textH2)
-				ui.Text("含本周供需口径；无需求不计入达成率").Style(textMuted)
-			})
-			perfTable(a.perfByVariety, true)
-		})
+				kpiCard("整改按期销项率", func() string {
+					d := a.dashboard.Get()
+					if d == nil || d.RectClosed == 0 {
+						return "—"
+					}
+					return pctText(d.RectOnTimeRate)
+				}, func() string {
+					d := a.dashboard.Get()
+					if d == nil {
+						return "已销项且复查日期 ≤ 期限 / 已销项"
+					}
+					return fmt.Sprintf("已销项 %d 项，未销项 %d 项，逾期 %d 项", d.RectClosed, d.RectOpen, d.RectOverdue)
+				}, func() s.Attr {
+					if d := a.dashboard.Peek(); d != nil && d.RectOverdue > 0 {
+						return s.TextColor(s.Palette.Danger)
+					}
+					return s.TextColor(s.Palette.Text)
+				})
 
-		card(s.Grow(1), s.MinHeight(140)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text("预警与待办").Style(textH2)
-				ui.Textf("更新于 %s", a.updatedAt).Style(textMuted)
+				kpiCard("损耗率", func() string {
+					d := a.dashboard.Get()
+					if d == nil || d.LossRate == nil {
+						return "—"
+					}
+					return pctText(*d.LossRate)
+				}, func() string { return "农产品损耗 / 采收入库（M6 库存流水）" }, func() s.Attr { return s.TextColor(s.Palette.Text) })
+
+				kpiCard("质量合格率", func() string {
+					d := a.dashboard.Get()
+					if d == nil || d.QualityPassRate == nil {
+						return "—"
+					}
+					return pctText(*d.QualityPassRate)
+				}, func() string { return "质检合格批次 / 已质检加工批次（M8）" }, func() s.Attr { return s.TextColor(s.Palette.Text) })
+
+				kpiCard("试种成功率", func() string {
+					d := a.dashboard.Get()
+					if d == nil || d.TrialSuccessRate == nil {
+						return "—"
+					}
+					return pctText(*d.TrialSuccessRate)
+				}, func() string { return "结论成功 / 已结论试种批次（M11）" }, func() s.Attr { return s.TextColor(s.Palette.Text) })
 			})
-			ui.Dynamic(func() {
-				d := a.dashboard.Get()
-				if d == nil {
-					ui.Text("正在加载看板数据…").Style(textMuted)
-					return
-				}
-				if len(d.Warnings) == 0 {
-					ui.Text("暂无预警").Style(textMuted)
-					return
-				}
-				for _, w := range d.Warnings {
-					text := w
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						col := s.Palette.Warning
-						if strings.HasPrefix(text, "断档") || strings.HasPrefix(text, "逾期") {
-							col = s.Palette.Danger
-						}
-						ui.Text("●").Style(s.FontSize(10), s.TextColor(col))
-						ui.Text(text).Style(s.FontSize(13))
-					})
-				}
+
+			// M5 绩效明细：按人/地块/品种下钻，只读业务数据。
+			card(s.Grow(1), s.MinHeight(140)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text("绩效明细 · 按责任人").Style(textH2)
+					ui.Text("任务/执行/整改口径与看板一致").Style(textMuted)
+				})
+				perfTable(a.perfByUser, false)
 			})
-			ui.Text("口径说明：绩效不手工填数。供应达成率 = 可供应量（计划可采收 + 安全库存）≥ 周需求的第一梯队有需求品种数 / 同口径品种总数（无需求品种不计入分母）；断档按品种计数；已发布周读发布快照，草稿周读 M1 实时汇总；计划可采收按实际采收优先——已回写实际采收量的计划行取实际值合计，未回写的取预计可采收量；任务指标统计当前全部任务（含跨周任务），执行记录完成率 = 已完成任务中带执行记录的比例，按时完成率 = 完成日期不晚于截止日期的已完成任务占比；整改指标统计全部未删除整改单，按期销项率 = 已销项且复查日期不晚于整改期限的整改单 / 已销项整改单（待整改、待复查不计入分母），逾期未销项 = 未销项且期限已过。按责任人/地块/品种明细中，地块与品种维度仅统计归属到计划行的任务；品种维度附带本周供需口径，损耗率/质量合格率/试种成功率依赖 M6/M8/M11（P1 接入）。").Style(textMuted)
-		})
+			card(s.Grow(1), s.MinHeight(140)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text("绩效明细 · 按地块").Style(textH2)
+					ui.Text("仅统计归属到计划行的任务").Style(textMuted)
+				})
+				perfTable(a.perfByPlot, false)
+			})
+			card(s.Grow(1), s.MinHeight(140)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text("绩效明细 · 按品种").Style(textH2)
+					ui.Text("含本周供需口径；无需求不计入达成率").Style(textMuted)
+				})
+				perfTable(a.perfByVariety, true)
+			})
+
+			card(s.Grow(1), s.MinHeight(140)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text("预警与待办").Style(textH2)
+					ui.Textf("更新于 %s", a.updatedAt).Style(textMuted)
+				})
+				ui.Dynamic(func() {
+					d := a.dashboard.Get()
+					if d == nil {
+						ui.Text("正在加载看板数据…").Style(textMuted)
+						return
+					}
+					if len(d.Warnings) == 0 {
+						ui.Text("暂无预警").Style(textMuted)
+						return
+					}
+					for _, w := range d.Warnings {
+						text := w
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							col := s.Palette.Warning
+							if strings.HasPrefix(text, "断档") || strings.HasPrefix(text, "逾期") {
+								col = s.Palette.Danger
+							}
+							ui.Text("●").Style(s.FontSize(10), s.TextColor(col))
+							ui.Text(text).Style(s.FontSize(13))
+						})
+					}
+				})
+				ui.Text("口径说明：绩效不手工填数。供应达成率 = 可供应量（计划可采收 + 安全库存）≥ 周需求的第一梯队有需求品种数 / 同口径品种总数（无需求品种不计入分母）；断档按品种计数；已发布周读发布快照，草稿周读 M1 实时汇总；计划可采收按实际采收优先——已回写实际采收量的计划行取实际值合计，未回写的取预计可采收量；任务指标统计当前全部任务（含跨周任务），执行记录完成率 = 已完成任务中带执行记录的比例，按时完成率 = 完成日期不晚于截止日期的已完成任务占比；整改指标统计全部未删除整改单，按期销项率 = 已销项且复查日期不晚于整改期限的整改单 / 已销项整改单（待整改、待复查不计入分母），逾期未销项 = 未销项且期限已过。按责任人/地块/品种明细中，地块与品种维度仅统计归属到计划行的任务；品种维度附带本周供需口径，损耗率/质量合格率/试种成功率依赖 M6/M8/M11（P1 接入）。").Style(textMuted)
+			})
 		})
 	})
 }

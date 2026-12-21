@@ -567,3 +567,146 @@ type WeekReviewResult struct {
 	ConfirmedRows int       `json:"confirmed_rows"`
 	Warnings      []string  `json:"warnings"`
 }
+
+// ===== M6 库存与采购（P1）=====
+
+// InventoryBatchDTO 是库存批次：农产品/农资统一批次，带当前结存。
+type InventoryBatchDTO struct {
+	ID          int64     `json:"id"`
+	BatchCode   string    `json:"batch_code"`
+	Kind        string    `json:"kind"`
+	VarietyID   *int64    `json:"variety_id,omitempty"`
+	VarietyName string    `json:"variety_name,omitempty"`
+	Name        string    `json:"name"`
+	Source      string    `json:"source"`
+	Unit        string    `json:"unit"`
+	InKg        float64   `json:"in_kg"`
+	OutKg       float64   `json:"out_kg"`
+	LossKg      float64   `json:"loss_kg"`
+	BalanceKg   float64   `json:"balance_kg"`
+	Note        string    `json:"note"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// InventoryMovementDTO 是出入库流水。
+type InventoryMovementDTO struct {
+	ID           int64     `json:"id"`
+	BatchID      int64     `json:"batch_id"`
+	MovementType string    `json:"movement_type"`
+	Quantity     float64   `json:"quantity"`
+	HappenedAt   time.Time `json:"happened_at"`
+	RefType      string    `json:"ref_type"`
+	RefID        *int64    `json:"ref_id,omitempty"`
+	OperatorID   *int64    `json:"operator_id,omitempty"`
+	Note         string    `json:"note"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// CreateInventoryBatchRequest 新建库存批次。
+type CreateInventoryBatchRequest struct {
+	BatchCode string `json:"batch_code"`
+	Kind      string `json:"kind,omitempty"`
+	VarietyID *int64 `json:"variety_id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Unit      string `json:"unit,omitempty"`
+	Note      string `json:"note,omitempty"`
+}
+
+// CreateInventoryMovementRequest 登记出入库流水；negative 由 movement_type 决定。
+type CreateInventoryMovementRequest struct {
+	BatchID      int64   `json:"batch_id"`
+	MovementType string  `json:"movement_type"`
+	Quantity     float64 `json:"quantity"`
+	HappenedAt   string  `json:"happened_at,omitempty"`
+	RefType      string  `json:"ref_type,omitempty"`
+	RefID        *int64  `json:"ref_id,omitempty"`
+	Note         string  `json:"note,omitempty"`
+}
+
+// ===== M8 加工管理（P1）=====
+
+// ProcessingBatchDTO 是加工批次：领用库存、产出、质检与成本。
+type ProcessingBatchDTO struct {
+	ID            int64      `json:"id"`
+	BatchCode     string     `json:"batch_code"`
+	Title         string     `json:"title"`
+	VarietyID     *int64     `json:"variety_id,omitempty"`
+	VarietyName   string     `json:"variety_name,omitempty"`
+	SourceBatchID *int64     `json:"source_batch_id,omitempty"`
+	InputKg       float64    `json:"input_kg"`
+	OutputKg      float64    `json:"output_kg"`
+	YieldRate     float64    `json:"yield_rate"`
+	CheckResult   string     `json:"check_result"`
+	CheckNote     string     `json:"check_note"`
+	CheckedAt     *time.Time `json:"checked_at,omitempty"`
+	ShelfLifeDays int        `json:"shelf_life_days"`
+	Cost          float64    `json:"cost"`
+	ProducedOn    time.Time  `json:"produced_on"`
+	Note          string     `json:"note"`
+}
+
+// CreateProcessingBatchRequest 新建加工批次。
+type CreateProcessingBatchRequest struct {
+	BatchCode     string  `json:"batch_code"`
+	Title         string  `json:"title,omitempty"`
+	VarietyID     *int64  `json:"variety_id,omitempty"`
+	SourceBatchID *int64  `json:"source_batch_id,omitempty"`
+	InputKg       float64 `json:"input_kg"`
+	OutputKg      float64 `json:"output_kg"`
+	ShelfLifeDays int     `json:"shelf_life_days,omitempty"`
+	Cost          float64 `json:"cost,omitempty"`
+	ProducedOn    string  `json:"produced_on,omitempty"`
+	Note          string  `json:"note,omitempty"`
+}
+
+// ProcessingCheckRequest 加工批次质检结论。
+type ProcessingCheckRequest struct {
+	Result string `json:"result"` // passed / failed
+	Note   string `json:"note,omitempty"`
+}
+
+// ===== M11 试种评估（P1）=====
+
+// TrialBatchDTO 是试种批次：产量、成本、病虫害、市场接受度、复种价值与结论。
+type TrialBatchDTO struct {
+	ID           int64      `json:"id"`
+	TrialCode    string     `json:"trial_code"`
+	Title        string     `json:"title"`
+	VarietyID    *int64     `json:"variety_id,omitempty"`
+	VarietyName  string     `json:"variety_name,omitempty"`
+	PlotID       *int64     `json:"plot_id,omitempty"`
+	SowDate      *time.Time `json:"sow_date,omitempty"`
+	HarvestDate  *time.Time `json:"harvest_date,omitempty"`
+	YieldKg      float64    `json:"yield_kg"`
+	Cost         float64    `json:"cost"`
+	PestScore    int        `json:"pest_score"`
+	MarketScore  int        `json:"market_score"`
+	ReplantValue int        `json:"replant_value"`
+	Result       string     `json:"result"`
+	Conclusion   string     `json:"conclusion"`
+	DecidedAt    *time.Time `json:"decided_at,omitempty"`
+	Note         string     `json:"note"`
+}
+
+// CreateTrialBatchRequest 新建试种批次。
+type CreateTrialBatchRequest struct {
+	TrialCode    string  `json:"trial_code"`
+	Title        string  `json:"title,omitempty"`
+	VarietyID    *int64  `json:"variety_id,omitempty"`
+	PlotID       *int64  `json:"plot_id,omitempty"`
+	SowDate      string  `json:"sow_date,omitempty"`
+	HarvestDate  string  `json:"harvest_date,omitempty"`
+	YieldKg      float64 `json:"yield_kg,omitempty"`
+	Cost         float64 `json:"cost,omitempty"`
+	PestScore    int     `json:"pest_score,omitempty"`
+	MarketScore  int     `json:"market_score,omitempty"`
+	ReplantValue int     `json:"replant_value,omitempty"`
+	Note         string  `json:"note,omitempty"`
+}
+
+// TrialDecisionRequest 试种评估结论。
+type TrialDecisionRequest struct {
+	Result     string `json:"result"` // success / failed
+	Conclusion string `json:"conclusion,omitempty"`
+}

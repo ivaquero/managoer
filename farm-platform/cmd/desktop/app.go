@@ -69,6 +69,13 @@ type app struct {
 	perfByVariety      *ui.Signal[[]dto.PerformanceDetail]
 	updatedAt          *ui.Signal[string]
 
+	// P1 业务数据（M6/M8/M11）
+	invBatches   *ui.Signal[[]dto.InventoryBatchDTO]
+	invMovements *ui.Signal[[]dto.InventoryMovementDTO]
+	invSelected  *ui.Signal[int64]
+	procBatches  *ui.Signal[[]dto.ProcessingBatchDTO]
+	trialBatches *ui.Signal[[]dto.TrialBatchDTO]
+
 	// 登录表单
 	loginUser  *ui.Signal[string]
 	loginPass  *ui.Signal[string]
@@ -104,6 +111,23 @@ type app struct {
 	showReview  *ui.Signal[bool]
 	rfDecisions *ui.Signal[string]
 	rfKgInputs  map[int64]*ui.Signal[string]
+
+	// P1 表单（M6/M8/M11）
+	ibCode    *ui.Signal[string]
+	ibKind    *ui.Signal[string]
+	ibVariety *ui.Signal[string]
+	ibName    *ui.Signal[string]
+	imBatch   *ui.Signal[string]
+	imType    *ui.Signal[string]
+	imQty     *ui.Signal[string]
+	imDate    *ui.Signal[string]
+	pbCode    *ui.Signal[string]
+	pbTitle   *ui.Signal[string]
+	pbInput   *ui.Signal[string]
+	pbOutput  *ui.Signal[string]
+	tbCode    *ui.Signal[string]
+	tbTitle   *ui.Signal[string]
+	tbVariety *ui.Signal[string]
 
 	// 任务表单
 	tfPlan     *ui.Signal[string]
@@ -197,6 +221,12 @@ func newApp(baseURL string, offline bool) *app {
 		perfByVariety:      ui.NewSignalFunc[[]dto.PerformanceDetail](nil, nil),
 		updatedAt:          ui.NewSignal(""),
 
+		invBatches:   ui.NewSignalFunc([]dto.InventoryBatchDTO(nil), nil),
+		invMovements: ui.NewSignalFunc([]dto.InventoryMovementDTO(nil), nil),
+		invSelected:  ui.NewSignal(int64(0)),
+		procBatches:  ui.NewSignalFunc([]dto.ProcessingBatchDTO(nil), nil),
+		trialBatches: ui.NewSignalFunc([]dto.TrialBatchDTO(nil), nil),
+
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
 		loginError: ui.NewSignal(""),
@@ -227,6 +257,22 @@ func newApp(baseURL string, offline bool) *app {
 		showReview:     ui.NewSignal(false),
 		rfDecisions:    ui.NewSignal(""),
 		rfKgInputs:     map[int64]*ui.Signal[string]{},
+
+		ibCode:    ui.NewSignal(""),
+		ibKind:    ui.NewSignal("produce"),
+		ibVariety: ui.NewSignal(""),
+		ibName:    ui.NewSignal(""),
+		imBatch:   ui.NewSignal(""),
+		imType:    ui.NewSignal("in"),
+		imQty:     ui.NewSignal(""),
+		imDate:    ui.NewSignal(""),
+		pbCode:    ui.NewSignal(""),
+		pbTitle:   ui.NewSignal(""),
+		pbInput:   ui.NewSignal(""),
+		pbOutput:  ui.NewSignal(""),
+		tbCode:    ui.NewSignal(""),
+		tbTitle:   ui.NewSignal(""),
+		tbVariety: ui.NewSignal(""),
 
 		tfPlan:     ui.NewSignal(""),
 		tfTitle:    ui.NewSignal(""),
@@ -356,6 +402,11 @@ func (a *app) logout() {
 	a.perfByUser.Set(nil)
 	a.perfByPlot.Set(nil)
 	a.perfByVariety.Set(nil)
+	a.invBatches.Set(nil)
+	a.invMovements.Set(nil)
+	a.invSelected.Set(0)
+	a.procBatches.Set(nil)
+	a.trialBatches.Set(nil)
 	a.plans.Set(nil)
 	a.planData.Set(nil)
 	a.planSupply.Set(nil)
@@ -364,6 +415,14 @@ func (a *app) logout() {
 	a.showReview.Set(false)
 	a.rfDecisions.Set("")
 	a.rfKgInputs = map[int64]*ui.Signal[string]{}
+	a.ibCode.Set("")
+	a.ibVariety.Set("")
+	a.ibName.Set("")
+	a.imQty.Set("")
+	a.pbCode.Set("")
+	a.pbTitle.Set("")
+	a.tbCode.Set("")
+	a.tbTitle.Set("")
 	a.pfEditing.Set("")
 	a.tasks.Set(nil)
 	a.executions.Set(nil)
@@ -438,6 +497,9 @@ func (a *app) reloadAsync() {
 	canInspect := a.can("inspect:view")
 	canRect := a.can("rect:view")
 	canPlanView := a.can("plan:view")
+	canInventory := a.can("inventory:view")
+	canProcessing := a.can("processing:view")
+	canTrial := a.can("trial:view")
 	cl := a.client
 	go func() {
 		var (
@@ -504,6 +566,27 @@ func (a *app) reloadAsync() {
 				c.Post(func() { a.setNotice("加载周复盘草案失败："+rerr.Error(), true) })
 			}
 		}
+		var invBatches []dto.InventoryBatchDTO
+		var procBatches []dto.ProcessingBatchDTO
+		var trialBatches []dto.TrialBatchDTO
+		if canInventory {
+			if invBatches, err = cl.InventoryBatches(""); err != nil {
+				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canProcessing {
+			if procBatches, err = cl.ProcessingBatches(); err != nil {
+				c.Post(func() { a.setNotice("加载加工批次失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canTrial {
+			if trialBatches, err = cl.TrialBatches(); err != nil {
+				c.Post(func() { a.setNotice("加载试种批次失败："+err.Error(), true) })
+				return
+			}
+		}
 		var sum dto.DashboardSummary
 		var breakdown dto.PerformanceBreakdown
 		if canDashboard {
@@ -542,6 +625,9 @@ func (a *app) reloadAsync() {
 			a.executions.Set(executions)
 			a.inspections.Set(inspections)
 			a.rectifications.Set(rects)
+			a.invBatches.Set(invBatches)
+			a.procBatches.Set(procBatches)
+			a.trialBatches.Set(trialBatches)
 			if canDashboard {
 				a.dashboard.Set(&sum)
 				a.breakdown.Set(&breakdown)

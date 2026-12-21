@@ -6,7 +6,7 @@ import (
 )
 
 // TestM5PerformanceBreakdownAgainstServer 验证桌面端 M5 绩效明细契约：
-// 三维度明细可读、任务/执行/整改口径与看板汇总一致、品种维度带供应口径、P1 指标保留空值、权限守卫。
+// 三维度明细可读、任务/执行/整改口径与看板汇总一致、品种维度带供应口径、P1 指标与看板同源、权限守卫。
 func TestM5PerformanceBreakdownAgainstServer(t *testing.T) {
 	base := os.Getenv("FARM_API")
 	if base == "" {
@@ -58,9 +58,22 @@ func TestM5PerformanceBreakdownAgainstServer(t *testing.T) {
 	if rectFromUsers != sum.RectTotal {
 		t.Fatalf("按人维度整改合计 %d 应等于看板整改总数 %d", rectFromUsers, sum.RectTotal)
 	}
-	// P0 阶段 P1 依赖指标保留空值。
-	if bd.LossRate != nil || bd.QualityPassRate != nil || bd.TrialSuccessRate != nil {
-		t.Fatalf("P1 依赖指标在 P0 应为空值：%+v", bd)
+	// P1 指标（M6/M8/M11）由业务数据实时聚合，应与看板同源且范围合法。
+	for label, rate := range map[string]*float64{
+		"损耗率": bd.LossRate, "质量合格率": bd.QualityPassRate, "试种成功率": bd.TrialSuccessRate,
+	} {
+		if rate == nil || *rate < 0 || *rate > 1 {
+			t.Fatalf("%s 应为 [0,1] 区间内的非空值：%+v", label, rate)
+		}
+	}
+	if bd.LossRate == nil || sum.LossRate == nil || *bd.LossRate != *sum.LossRate {
+		t.Fatal("损耗率在明细与看板中应一致")
+	}
+	if bd.QualityPassRate == nil || sum.QualityPassRate == nil || *bd.QualityPassRate != *sum.QualityPassRate {
+		t.Fatal("质量合格率在明细与看板中应一致")
+	}
+	if bd.TrialSuccessRate == nil || sum.TrialSuccessRate == nil || *bd.TrialSuccessRate != *sum.TrialSuccessRate {
+		t.Fatal("试种成功率在明细与看板中应一致")
 	}
 	// 普通员工无看板权限，明细接口应 403。
 	if _, err := emp.Breakdown(week); err == nil {

@@ -3,7 +3,10 @@ package performance
 import (
 	"time"
 
+	"farm-platform/internal/inventory"
 	"farm-platform/internal/plan"
+	"farm-platform/internal/processing"
+	"farm-platform/internal/trial"
 	"farm-platform/pkg/dto"
 )
 
@@ -190,6 +193,20 @@ func (s *Service) Breakdown(week string) (dto.PerformanceBreakdown, error) {
 			out.ByVariety = list
 		}
 	}
+	// P1 指标：与 Summary 同源，只读 M6/M8/M11 业务数据实时聚合。
+	loss, err := (&inventory.Service{DB: s.DB}).LossRate()
+	if err != nil {
+		return out, err
+	}
+	quality, err := (&processing.Service{DB: s.DB}).QualityPassRate()
+	if err != nil {
+		return out, err
+	}
+	success, err := (&trial.Service{DB: s.DB}).SuccessRate()
+	if err != nil {
+		return out, err
+	}
+	out.LossRate, out.QualityPassRate, out.TrialSuccessRate = loss, quality, success
 	return out, nil
 }
 

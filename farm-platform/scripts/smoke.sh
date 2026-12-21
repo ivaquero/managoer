@@ -398,7 +398,7 @@ assert 0<=d["rect_on_time_rate"]<=1
 print("warnings:", d["warnings"])
 PY
 
-say "M5 performance breakdown: by user / plot / variety + P1 placeholders"
+say "M5 performance breakdown: by user / plot / variety + P1 metrics"
 curl -sf "$BASE/api/v1/dashboard/breakdown?week=$WEEK" -H "$AUTH" > "$TMP/bd.json"
 python - "$TMP/bd.json" "$TMP/dash_m4.json" <<'PY'
 import json,sys
@@ -415,7 +415,10 @@ for r in d["by_variety"]:
     assert r["demand_kg"] is not None and r["supply_kg"] is not None
 print("user sample:", [(r["dim_name"], r["tasks_total"], r["tasks_done"], r["exec_kg"], r["rect_total"]) for r in d["by_user"][:4]])
 print("variety sample:", [(r["dim_name"], r["demand_kg"], r["supply_kg"], r["supply_status"]) for r in d["by_variety"][:4]])
-assert d["loss_rate"] is None and d["quality_pass_rate"] is None and d["trial_success_rate"] is None
+for k in ("loss_rate","quality_pass_rate","trial_success_rate"):
+    assert d[k] is not None and 0 <= d[k] <= 1, (k, d[k])
+    assert s[k] is not None and abs(d[k]-s[k]) < 1e-9, (k, d[k], s[k])
+print("P1 metrics:", d["loss_rate"], d["quality_pass_rate"], d["trial_success_rate"])
 rect_total=sum(r["rect_total"] for r in d["by_user"])
 print("rect total from breakdown:", rect_total, "dashboard:", s["rect_total"])
 assert rect_total==s["rect_total"]
@@ -489,3 +492,75 @@ test "$CODE_REVDUP" = "409"
 CODE_REVEMP="$(curl -s -o "$TMP/rev_emp.json" -w '%{http_code}' "$BASE/api/v1/plan-weeks/$RWEEK/review" -H "Authorization: Bearer $TOKEN_E")"
 echo "employee review draft => http $CODE_REVEMP (expect 403)"
 test "$CODE_REVEMP" = "403"
+
+say "P1 modules: M6 inventory / M8 processing / M11 trial"
+SUFFIX="$(date +%s)"
+# M6：新建批次 → 入库 100 → 损耗 10 → 超领拒绝（剩余 90 却出库 200）
+RBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"batch_code":"SMOKE-B-"+sys.argv[1],"kind":"produce","source":"harvest","name":"冒烟库存批次"}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/inventory/batches" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-inv-batch-$SUFFIX" -d "$RBODY" > "$TMP/inv_batch.json"
+IBID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/inv_batch.json")"
+for MOVE in 'in 100' 'loss 10'; do
+  MT="${MOVE% *}"; MQ="${MOVE##* }"
+  MBODY="$(python - "$IBID" "$MT" "$MQ" <<'PY'
+import json,sys
+print(json.dumps({"batch_id":int(sys.argv[1]),"movement_type":sys.argv[2],"quantity":float(sys.argv[3]),"ref_type":"manual","note":"smoke"}))
+PY
+)"
+  curl -sf -X POST "$BASE/api/v1/inventory/movements" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-inv-move-$SUFFIX-$MT" -d "$MBODY" > /dev/null
+done
+curl -sf "$BASE/api/v1/inventory/batches" -H "$AUTH" > "$TMP/inv_list.json"
+python - "$TMP/inv_list.json" "$IBID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; bid=int(sys.argv[2])
+r=[x for x in d if x["id"]==bid][0]
+print("inventory batch:", r["batch_code"], "in", r["in_kg"], "loss", r["loss_kg"], "balance", r["balance_kg"])
+assert r["in_kg"]==100 and r["loss_kg"]==10 and r["balance_kg"]==90
+PY
+OVERBODY="$(python - "$IBID" <<'PY'
+import json,sys
+print(json.dumps({"batch_id":int(sys.argv[1]),"movement_type":"out","quantity":200,"ref_type":"manual"}))
+PY
+)"
+CODE_OVER="$(curl -s -o "$TMP/inv_over.json" -w '%{http_code}' -X POST "$BASE/api/v1/inventory/movements" -H "$AUTH" -H "Content-Type: application/json" -d "$OVERBODY")"
+echo "overdraw inventory => http $CODE_OVER (expect 409)"
+test "$CODE_OVER" = "409"
+# M8：新建加工批次 → 质检通过
+PBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"batch_code":"SMOKE-P-"+sys.argv[1],"title":"冒烟加工批次","input_kg":10,"output_kg":8}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/processing/batches" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-proc-$SUFFIX" -d "$PBODY" > "$TMP/proc_batch.json"
+PBID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/proc_batch.json")"
+curl -sf -X POST "$BASE/api/v1/processing/batches/$PBID/check" -H "$AUTH" -H "Content-Type: application/json" -d '{"result":"passed","note":"smoke"}' > "$TMP/proc_checked.json"
+python - "$TMP/proc_checked.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("processing check:", d["batch_code"], d["check_result"], d["yield_rate"])
+assert d["check_result"]=="passed" and abs(d["yield_rate"]-0.8)<1e-9
+PY
+# M11：新建试种批次 → 结论成功
+TBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"trial_code":"SMOKE-T-"+sys.argv[1],"title":"冒烟试种批次","market_score":4,"pest_score":1,"replant_value":4}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/trial/batches" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-trial-$SUFFIX" -d "$TBODY" > "$TMP/trial_batch.json"
+TBID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/trial_batch.json")"
+curl -sf -X POST "$BASE/api/v1/trial/batches/$TBID/decide" -H "$AUTH" -H "Content-Type: application/json" -d '{"result":"success","conclusion":"smoke"}' > "$TMP/trial_decided.json"
+python - "$TMP/trial_decided.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("trial decision:", d["trial_code"], d["result"])
+assert d["result"]=="success"
+PY
+# 权限：employee 无 inventory:view / processing:view / trial:view
+for EP in inventory/batches processing/batches trial/batches; do
+  CODE_EP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/$EP" -H "Authorization: Bearer $TOKEN_E")"
+  echo "employee $EP => http $CODE_EP (expect 403)"
+  test "$CODE_EP" = "403"
+done

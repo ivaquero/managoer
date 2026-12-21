@@ -385,6 +385,72 @@ func (c apiClient) ReopenWeek(week string, version int) (dto.PlanWeekResult, err
 	return out, err
 }
 
+// ===== M6 库存 / M8 加工 / M11 试种（P1）=====
+
+func (c apiClient) InventoryBatches(kind string) ([]dto.InventoryBatchDTO, error) {
+	var out []dto.InventoryBatchDTO
+	path := "/api/v1/inventory/batches"
+	if kind != "" {
+		path += "?kind=" + url.QueryEscape(kind)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) InventoryMovements(batchID int64) ([]dto.InventoryMovementDTO, error) {
+	var out []dto.InventoryMovementDTO
+	err := c.do(http.MethodGet, "/api/v1/inventory/movements?batch_id="+strconv.FormatInt(batchID, 10), nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateInventoryBatch(req dto.CreateInventoryBatchRequest, idemKey string) (dto.InventoryBatchDTO, error) {
+	var out dto.InventoryBatchDTO
+	err := c.do(http.MethodPost, "/api/v1/inventory/batches", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) CreateInventoryMovement(req dto.CreateInventoryMovementRequest, idemKey string) (dto.InventoryMovementDTO, error) {
+	var out dto.InventoryMovementDTO
+	err := c.do(http.MethodPost, "/api/v1/inventory/movements", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) ProcessingBatches() ([]dto.ProcessingBatchDTO, error) {
+	var out []dto.ProcessingBatchDTO
+	err := c.do(http.MethodGet, "/api/v1/processing/batches", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateProcessingBatch(req dto.CreateProcessingBatchRequest, idemKey string) (dto.ProcessingBatchDTO, error) {
+	var out dto.ProcessingBatchDTO
+	err := c.do(http.MethodPost, "/api/v1/processing/batches", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) CheckProcessingBatch(id int64, req dto.ProcessingCheckRequest) (dto.ProcessingBatchDTO, error) {
+	var out dto.ProcessingBatchDTO
+	err := c.do(http.MethodPost, "/api/v1/processing/batches/"+strconv.FormatInt(id, 10)+"/check", req, &out, "")
+	return out, err
+}
+
+func (c apiClient) TrialBatches() ([]dto.TrialBatchDTO, error) {
+	var out []dto.TrialBatchDTO
+	err := c.do(http.MethodGet, "/api/v1/trial/batches", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateTrialBatch(req dto.CreateTrialBatchRequest, idemKey string) (dto.TrialBatchDTO, error) {
+	var out dto.TrialBatchDTO
+	err := c.do(http.MethodPost, "/api/v1/trial/batches", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) DecideTrialBatch(id int64, req dto.TrialDecisionRequest) (dto.TrialBatchDTO, error) {
+	var out dto.TrialBatchDTO
+	err := c.do(http.MethodPost, "/api/v1/trial/batches/"+strconv.FormatInt(id, 10)+"/decide", req, &out, "")
+	return out, err
+}
+
 // streamEvents 建立 SSE 长连接，断线后自动重连，直到 ctx 取消。
 // onStatus / onEvent 在读取 goroutine 中回调，调用方需自行切回 UI 主线程。
 func (c apiClient) streamEvents(ctx context.Context, topics string, onStatus func(bool), onEvent func(sse.Event)) {
