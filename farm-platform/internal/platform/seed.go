@@ -46,7 +46,10 @@ func Seed(db *gorm.DB) error {
 	if err := seedInspection(db); err != nil {
 		return err
 	}
-	return seedP1(db)
+	if err := seedP1(db); err != nil {
+		return err
+	}
+	return seedSales(db)
 }
 
 // ensureDemoUsers 补齐销售、加工/餐饮、普通员工演示账号（M1/M3 演示角色），已存在则跳过。

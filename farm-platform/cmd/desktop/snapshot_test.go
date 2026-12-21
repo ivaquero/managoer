@@ -163,4 +163,29 @@ func TestSnapshots(t *testing.T) {
 		save(tc.name, tf)
 	}
 	tf.Close()
+
+	// M7 销售与配送：客户、四种订单状态、配送记录与自动出库流水。
+	g := fixtureApp()
+	g.perms.Set(append(g.perms.Peek(), "sales:view", "sales:manage", "inventory:view"))
+	g.salesCustomers.Set([]dto.SalesCustomerDTO{
+		{ID: 1, CustomerCode: "C-001", Name: "市区白领客户", Contact: "陈女士", Channel: "retail"},
+		{ID: 2, CustomerCode: "C-002", Name: "中心餐厅", Contact: "王经理", Channel: "restaurant"},
+	})
+	g.salesOrders.Set([]dto.SalesOrderDTO{
+		{ID: 1, OrderNo: "SO-DEMO-001", CustomerID: 1, CustomerName: "市区白领客户", VarietyID: 1, VarietyName: "小白菜", BatchCode: "B-HARVEST-001", QuantityKg: 15, UnitPrice: 8, Amount: 120, OrderDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Status: "confirmed", DemandID: ptrInt64Local(21)},
+		{ID: 2, OrderNo: "SO-DEMO-002", CustomerID: 2, CustomerName: "中心餐厅", VarietyID: 1, VarietyName: "小白菜", QuantityKg: 8, UnitPrice: 6, Amount: 48, OrderDate: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC), Status: "draft"},
+		{ID: 3, OrderNo: "SO-DEMO-003", CustomerID: 1, CustomerName: "市区白领客户", VarietyID: 1, VarietyName: "小白菜", QuantityKg: 12, UnitPrice: 7, Amount: 84, OrderDate: time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC), Status: "delivered", DeliveredAt: ptrTimeLocal(time.Date(2026, 12, 21, 9, 30, 0, 0, time.UTC))},
+		{ID: 4, OrderNo: "SO-DEMO-004", CustomerID: 2, CustomerName: "中心餐厅", VarietyID: 3, VarietyName: "上海青", QuantityKg: 5, UnitPrice: 5, Amount: 25, OrderDate: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Status: "cancelled"},
+	})
+	g.salesDeliveries.Set([]dto.SalesDeliveryDTO{
+		{ID: 1, OrderID: 3, OrderNo: "SO-DEMO-003", QuantityKg: 12, DeliveredAt: time.Date(2026, 12, 21, 9, 30, 0, 0, time.UTC), Driver: "小陈", MovementID: ptrInt64Local(9), Note: "市区配送"},
+	})
+	tg := ui.NewTester(g.root, 1360, 860)
+	if err := tg.Click("销售与配送"); err != nil {
+		t.Fatal(err)
+	}
+	save("13-sales", tg)
+	tg.Close()
 }
+
+func ptrTimeLocal(t time.Time) *time.Time { return &t }

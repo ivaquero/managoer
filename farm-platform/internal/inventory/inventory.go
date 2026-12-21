@@ -207,6 +207,9 @@ func (s *Service) CreateMovement(req dto.CreateInventoryMovementRequest, actor p
 	return out, errs.Internal("流水登记后未找到")
 }
 
+// Balance 返回批次当前结存；供 M7 销售确认与 M8 加工领用校验库存。
+func (s *Service) Balance(batchID int64) (float64, error) { return s.balance(batchID) }
+
 func (s *Service) balance(batchID int64) (float64, error) {
 	if batchID <= 0 {
 		return 0, errs.BadRequest("批次 ID 不合法")

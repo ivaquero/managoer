@@ -710,3 +710,84 @@ type TrialDecisionRequest struct {
 	Result     string `json:"result"` // success / failed
 	Conclusion string `json:"conclusion,omitempty"`
 }
+
+// ===== M7 销售与配送（P1）=====
+
+// SalesCustomerDTO 是客户主数据。
+type SalesCustomerDTO struct {
+	ID           int64     `json:"id"`
+	CustomerCode string    `json:"customer_code"`
+	Name         string    `json:"name"`
+	Contact      string    `json:"contact"`
+	Phone        string    `json:"phone"`
+	Channel      string    `json:"channel"`
+	Note         string    `json:"note"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// SalesOrderDTO 是销售订单：草稿→确认（回写需求）→配送（自动出库）→取消。
+type SalesOrderDTO struct {
+	ID               int64      `json:"id"`
+	OrderNo          string     `json:"order_no"`
+	CustomerID       int64      `json:"customer_id"`
+	CustomerName     string     `json:"customer_name"`
+	VarietyID        int64      `json:"variety_id"`
+	VarietyName      string     `json:"variety_name"`
+	InventoryBatchID *int64     `json:"inventory_batch_id,omitempty"`
+	BatchCode        string     `json:"batch_code,omitempty"`
+	QuantityKg       float64    `json:"quantity_kg"`
+	UnitPrice        float64    `json:"unit_price"`
+	Amount           float64    `json:"amount"`
+	OrderDate        time.Time  `json:"order_date"`
+	DeliveryDate     *time.Time `json:"delivery_date,omitempty"`
+	Status           string     `json:"status"`
+	DemandID         *int64     `json:"demand_id,omitempty"`
+	DeliveredAt      *time.Time `json:"delivered_at,omitempty"`
+	Note             string     `json:"note"`
+	Version          int        `json:"version"`
+	CreatedAt        time.Time  `json:"created_at"`
+}
+
+// SalesDeliveryDTO 是配送记录，movement_id 指向自动生成的库存出库流水。
+type SalesDeliveryDTO struct {
+	ID          int64     `json:"id"`
+	OrderID     int64     `json:"order_id"`
+	OrderNo     string    `json:"order_no"`
+	QuantityKg  float64   `json:"quantity_kg"`
+	DeliveredAt time.Time `json:"delivered_at"`
+	Driver      string    `json:"driver"`
+	Note        string    `json:"note"`
+	MovementID  *int64    `json:"movement_id,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// CreateSalesCustomerRequest 新建客户。
+type CreateSalesCustomerRequest struct {
+	CustomerCode string `json:"customer_code"`
+	Name         string `json:"name"`
+	Contact      string `json:"contact,omitempty"`
+	Phone        string `json:"phone,omitempty"`
+	Channel      string `json:"channel,omitempty"`
+	Note         string `json:"note,omitempty"`
+}
+
+// CreateSalesOrderRequest 新建销售订单（初始状态为 draft）。
+type CreateSalesOrderRequest struct {
+	OrderNo          string  `json:"order_no"`
+	CustomerID       int64   `json:"customer_id"`
+	VarietyID        int64   `json:"variety_id"`
+	InventoryBatchID *int64  `json:"inventory_batch_id,omitempty"`
+	QuantityKg       float64 `json:"quantity_kg"`
+	UnitPrice        float64 `json:"unit_price,omitempty"`
+	OrderDate        string  `json:"order_date,omitempty"`
+	DeliveryDate     string  `json:"delivery_date,omitempty"`
+	Note             string  `json:"note,omitempty"`
+}
+
+// SalesDeliverRequest 配送登记；数量留空时按订单数量出库，不得超过订单数量。
+type SalesDeliverRequest struct {
+	QuantityKg  float64 `json:"quantity_kg,omitempty"`
+	DeliveredAt string  `json:"delivered_at,omitempty"`
+	Driver      string  `json:"driver,omitempty"`
+	Note        string  `json:"note,omitempty"`
+}

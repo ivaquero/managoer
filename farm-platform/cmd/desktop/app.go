@@ -76,6 +76,12 @@ type app struct {
 	procBatches  *ui.Signal[[]dto.ProcessingBatchDTO]
 	trialBatches *ui.Signal[[]dto.TrialBatchDTO]
 
+	// M7 销售与配送
+	salesCustomers  *ui.Signal[[]dto.SalesCustomerDTO]
+	salesOrders     *ui.Signal[[]dto.SalesOrderDTO]
+	salesDeliveries *ui.Signal[[]dto.SalesDeliveryDTO]
+	salesSelected   *ui.Signal[int64]
+
 	// 登录表单
 	loginUser  *ui.Signal[string]
 	loginPass  *ui.Signal[string]
@@ -128,6 +134,20 @@ type app struct {
 	tbCode    *ui.Signal[string]
 	tbTitle   *ui.Signal[string]
 	tbVariety *ui.Signal[string]
+
+	// M7 表单
+	scCode     *ui.Signal[string]
+	scName     *ui.Signal[string]
+	scChannel  *ui.Signal[string]
+	soCustomer *ui.Signal[string]
+	soVariety  *ui.Signal[string]
+	soBatch    *ui.Signal[string]
+	soQty      *ui.Signal[string]
+	soPrice    *ui.Signal[string]
+	soDate     *ui.Signal[string]
+	sdQty      *ui.Signal[string]
+	sdDriver   *ui.Signal[string]
+	sdDate     *ui.Signal[string]
 
 	// 任务表单
 	tfPlan     *ui.Signal[string]
@@ -227,6 +247,11 @@ func newApp(baseURL string, offline bool) *app {
 		procBatches:  ui.NewSignalFunc([]dto.ProcessingBatchDTO(nil), nil),
 		trialBatches: ui.NewSignalFunc([]dto.TrialBatchDTO(nil), nil),
 
+		salesCustomers:  ui.NewSignalFunc([]dto.SalesCustomerDTO(nil), nil),
+		salesOrders:     ui.NewSignalFunc([]dto.SalesOrderDTO(nil), nil),
+		salesDeliveries: ui.NewSignalFunc([]dto.SalesDeliveryDTO(nil), nil),
+		salesSelected:   ui.NewSignal(int64(0)),
+
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
 		loginError: ui.NewSignal(""),
@@ -273,6 +298,19 @@ func newApp(baseURL string, offline bool) *app {
 		tbCode:    ui.NewSignal(""),
 		tbTitle:   ui.NewSignal(""),
 		tbVariety: ui.NewSignal(""),
+
+		scCode:     ui.NewSignal(""),
+		scName:     ui.NewSignal(""),
+		scChannel:  ui.NewSignal("retail"),
+		soCustomer: ui.NewSignal(""),
+		soVariety:  ui.NewSignal(""),
+		soBatch:    ui.NewSignal(""),
+		soQty:      ui.NewSignal(""),
+		soPrice:    ui.NewSignal(""),
+		soDate:     ui.NewSignal(now.Format("2006-01-02")),
+		sdQty:      ui.NewSignal(""),
+		sdDriver:   ui.NewSignal(""),
+		sdDate:     ui.NewSignal(now.Format("2006-01-02")),
 
 		tfPlan:     ui.NewSignal(""),
 		tfTitle:    ui.NewSignal(""),
@@ -500,6 +538,7 @@ func (a *app) reloadAsync() {
 	canInventory := a.can("inventory:view")
 	canProcessing := a.can("processing:view")
 	canTrial := a.can("trial:view")
+	canSales := a.can("sales:view")
 	cl := a.client
 	go func() {
 		var (
@@ -569,6 +608,9 @@ func (a *app) reloadAsync() {
 		var invBatches []dto.InventoryBatchDTO
 		var procBatches []dto.ProcessingBatchDTO
 		var trialBatches []dto.TrialBatchDTO
+		var salesCustomers []dto.SalesCustomerDTO
+		var salesOrders []dto.SalesOrderDTO
+		var salesDeliveries []dto.SalesDeliveryDTO
 		if canInventory {
 			if invBatches, err = cl.InventoryBatches(""); err != nil {
 				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
@@ -584,6 +626,20 @@ func (a *app) reloadAsync() {
 		if canTrial {
 			if trialBatches, err = cl.TrialBatches(); err != nil {
 				c.Post(func() { a.setNotice("加载试种批次失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canSales {
+			if salesCustomers, err = cl.SalesCustomers(); err != nil {
+				c.Post(func() { a.setNotice("加载客户失败："+err.Error(), true) })
+				return
+			}
+			if salesOrders, err = cl.SalesOrders(""); err != nil {
+				c.Post(func() { a.setNotice("加载销售订单失败："+err.Error(), true) })
+				return
+			}
+			if salesDeliveries, err = cl.SalesDeliveries(0); err != nil {
+				c.Post(func() { a.setNotice("加载配送记录失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -628,6 +684,23 @@ func (a *app) reloadAsync() {
 			a.invBatches.Set(invBatches)
 			a.procBatches.Set(procBatches)
 			a.trialBatches.Set(trialBatches)
+			a.salesCustomers.Set(salesCustomers)
+			a.salesOrders.Set(salesOrders)
+			a.salesDeliveries.Set(salesDeliveries)
+			if a.soCustomer.Peek() == "" && len(salesCustomers) > 0 {
+				a.soCustomer.Set(strconv.FormatInt(salesCustomers[0].ID, 10))
+			}
+			if a.soVariety.Peek() == "" && len(a.varieties.Peek()) > 0 {
+				a.soVariety.Set(strconv.FormatInt(a.varieties.Peek()[0].ID, 10))
+			}
+			if a.soBatch.Peek() == "" {
+				for _, b := range invBatches {
+					if b.Kind == "produce" {
+						a.soBatch.Set(strconv.FormatInt(b.ID, 10))
+						break
+					}
+				}
+			}
 			if canDashboard {
 				a.dashboard.Set(&sum)
 				a.breakdown.Set(&breakdown)

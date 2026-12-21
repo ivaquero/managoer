@@ -564,3 +564,54 @@ for EP in inventory/batches processing/batches trial/batches; do
   echo "employee $EP => http $CODE_EP (expect 403)"
   test "$CODE_EP" = "403"
 done
+
+say "P1 module: M7 sales & delivery (demand writeback + auto stock-out)"
+CBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"customer_code":"SMOKE-C-"+sys.argv[1],"name":"冒烟客户","channel":"retail"}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/sales/customers" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-sales-customer-$SUFFIX" -d "$CBODY" > "$TMP/sales_customer.json"
+CID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/sales_customer.json")"
+OBODY="$(python - "$CID" "$IBID" <<'PY'
+import json,sys
+print(json.dumps({"customer_id":int(sys.argv[1]),"variety_id":1,"inventory_batch_id":int(sys.argv[2]),"quantity_kg":20,"unit_price":8,"note":"smoke sales"}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/sales/orders" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-sales-order-$SUFFIX" -d "$OBODY" > "$TMP/sales_order.json"
+OID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/sales_order.json")"
+curl -sf -X POST "$BASE/api/v1/sales/orders/$OID/confirm" -H "$AUTH" > "$TMP/sales_confirmed.json"
+python - "$TMP/sales_confirmed.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("order confirm:", d["order_no"], d["status"], "demand_id", d.get("demand_id"))
+assert d["status"]=="confirmed" and d.get("demand_id") is not None
+PY
+curl -sf -X POST "$BASE/api/v1/sales/orders/$OID/deliver" -H "$AUTH" -H "Content-Type: application/json" -d '{"driver":"smoke","note":"smoke delivery"}' > "$TMP/sales_delivered.json"
+python - "$TMP/sales_delivered.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("order deliver:", d["order_no"], d["status"], "version", d["version"])
+assert d["status"]=="delivered"
+PY
+curl -sf "$BASE/api/v1/sales/deliveries?order_id=$OID" -H "$AUTH" > "$TMP/sales_deliveries.json"
+python - "$TMP/sales_deliveries.json" "$OID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; oid=int(sys.argv[2])
+assert len(d)==1 and d[0]["order_id"]==oid and d[0]["movement_id"] is not None
+print("delivery movement_id:", d[0]["movement_id"], "qty", d[0]["quantity_kg"])
+PY
+curl -sf "$BASE/api/v1/inventory/batches" -H "$AUTH" > "$TMP/inv_after_sale.json"
+python - "$TMP/inv_after_sale.json" "$IBID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; bid=int(sys.argv[2])
+r=[x for x in d if x["id"]==bid][0]
+print("inventory after sale: out", r["out_kg"], "balance", r["balance_kg"])
+assert r["out_kg"]==20 and r["balance_kg"]==70
+PY
+CODE_REDELIVER="$(curl -s -o "$TMP/sales_redeliver.json" -w '%{http_code}' -X POST "$BASE/api/v1/sales/orders/$OID/deliver" -H "$AUTH" -H "Content-Type: application/json" -d '{}')"
+echo "redeliver => http $CODE_REDELIVER (expect 409)"
+test "$CODE_REDELIVER" = "409"
+CODE_SALES_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/sales/orders" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee sales orders => http $CODE_SALES_EMP (expect 403)"
+test "$CODE_SALES_EMP" = "403"

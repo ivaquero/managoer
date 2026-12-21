@@ -109,6 +109,7 @@ func (a *app) shell() {
 			})
 			ui.SidebarSection("P1 扩展", nil, func() {
 				ui.SidebarItem("inventory", nil, "库存与采购")
+				ui.SidebarItem("sales", nil, "销售与配送")
 				ui.SidebarItem("processing", nil, "加工管理")
 				ui.SidebarItem("trial", nil, "试种评估")
 			})
@@ -133,6 +134,8 @@ func (a *app) shell() {
 						a.dashboardPage()
 					case "inventory":
 						a.inventoryPage()
+					case "sales":
+						a.salesPage()
 					case "processing":
 						a.processingPage()
 					case "trial":

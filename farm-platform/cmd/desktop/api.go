@@ -451,6 +451,60 @@ func (c apiClient) DecideTrialBatch(id int64, req dto.TrialDecisionRequest) (dto
 	return out, err
 }
 
+// ===== M7 销售与配送 =====
+
+func (c apiClient) SalesCustomers() ([]dto.SalesCustomerDTO, error) {
+	var out []dto.SalesCustomerDTO
+	err := c.do(http.MethodGet, "/api/v1/sales/customers", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateSalesCustomer(req dto.CreateSalesCustomerRequest, idemKey string) (dto.SalesCustomerDTO, error) {
+	var out dto.SalesCustomerDTO
+	err := c.do(http.MethodPost, "/api/v1/sales/customers", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) SalesOrders(status string) ([]dto.SalesOrderDTO, error) {
+	var out []dto.SalesOrderDTO
+	path := "/api/v1/sales/orders"
+	if status != "" {
+		path += "?status=" + url.QueryEscape(status)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateSalesOrder(req dto.CreateSalesOrderRequest, idemKey string) (dto.SalesOrderDTO, error) {
+	var out dto.SalesOrderDTO
+	err := c.do(http.MethodPost, "/api/v1/sales/orders", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) SalesOrderAction(id int64, action string) (dto.SalesOrderDTO, error) {
+	var out dto.SalesOrderDTO
+	path := "/api/v1/sales/orders/" + strconv.FormatInt(id, 10) + "/" + action
+	err := c.do(http.MethodPost, path, struct{}{}, &out, "")
+	return out, err
+}
+
+func (c apiClient) DeliverSalesOrder(id int64, req dto.SalesDeliverRequest) (dto.SalesOrderDTO, error) {
+	var out dto.SalesOrderDTO
+	path := "/api/v1/sales/orders/" + strconv.FormatInt(id, 10) + "/deliver"
+	err := c.do(http.MethodPost, path, req, &out, "")
+	return out, err
+}
+
+func (c apiClient) SalesDeliveries(orderID int64) ([]dto.SalesDeliveryDTO, error) {
+	var out []dto.SalesDeliveryDTO
+	path := "/api/v1/sales/deliveries"
+	if orderID > 0 {
+		path += "?order_id=" + strconv.FormatInt(orderID, 10)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
 // streamEvents 建立 SSE 长连接，断线后自动重连，直到 ctx 取消。
 // onStatus / onEvent 在读取 goroutine 中回调，调用方需自行切回 UI 主线程。
 func (c apiClient) streamEvents(ctx context.Context, topics string, onStatus func(bool), onEvent func(sse.Event)) {

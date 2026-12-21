@@ -20,6 +20,7 @@ import (
 	"farm-platform/internal/plan"
 	"farm-platform/internal/platform"
 	"farm-platform/internal/processing"
+	"farm-platform/internal/sales"
 	"farm-platform/internal/task"
 	"farm-platform/internal/trial"
 	"farm-platform/internal/upload"
@@ -75,6 +76,7 @@ func main() {
 	inventory.RegisterRoutes(protected, db)
 	processing.RegisterRoutes(protected, db)
 	trial.RegisterRoutes(protected, db)
+	sales.RegisterRoutes(protected, db, hub)
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
