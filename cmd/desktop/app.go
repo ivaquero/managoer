@@ -96,6 +96,16 @@ type app struct {
 	improvements *ui.Signal[[]dto.ImprovementPlanDTO]
 	peopleStats  *ui.Signal[*dto.PeopleStats]
 
+	// M12 报表驾驶舱
+	reportCockpit    *ui.Signal[*dto.ReportCockpit]
+	reportTrend      *ui.Signal[[]dto.ReportTrendPoint]
+	reportWeekly     *ui.Signal[*dto.ReportDTO]
+	reportMonthly    *ui.Signal[*dto.ReportDTO]
+	reportSnapshots  *ui.Signal[[]dto.ReportSnapshotDTO]
+	reportWeek       *ui.Signal[string]
+	reportMonth      *ui.Signal[string]
+	reportExportPath *ui.Signal[string]
+
 	// 登录表单
 	loginUser  *ui.Signal[string]
 	loginPass  *ui.Signal[string]
@@ -312,6 +322,15 @@ func newApp(baseURL string, offline bool) *app {
 		warnings:     ui.NewSignalFunc([]dto.DisciplineWarningDTO(nil), nil),
 		improvements: ui.NewSignalFunc([]dto.ImprovementPlanDTO(nil), nil),
 		peopleStats:  ui.NewSignal[*dto.PeopleStats](nil),
+
+		reportCockpit:    ui.NewSignal[*dto.ReportCockpit](nil),
+		reportTrend:      ui.NewSignalFunc([]dto.ReportTrendPoint(nil), nil),
+		reportWeekly:     ui.NewSignal[*dto.ReportDTO](nil),
+		reportMonthly:    ui.NewSignal[*dto.ReportDTO](nil),
+		reportSnapshots:  ui.NewSignalFunc([]dto.ReportSnapshotDTO(nil), nil),
+		reportWeek:       ui.NewSignal(cur),
+		reportMonth:      ui.NewSignal(now.Format("2006-01")),
+		reportExportPath: ui.NewSignal(""),
 
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
@@ -593,6 +612,14 @@ func (a *app) logout() {
 	a.warnings.Set(nil)
 	a.improvements.Set(nil)
 	a.peopleStats.Set(nil)
+	a.reportCockpit.Set(nil)
+	a.reportTrend.Set(nil)
+	a.reportWeekly.Set(nil)
+	a.reportMonthly.Set(nil)
+	a.reportSnapshots.Set(nil)
+	a.reportWeek.Set(a.week.Peek())
+	a.reportMonth.Set(time.Now().Format("2006-01"))
+	a.reportExportPath.Set("")
 	a.notice.Set("")
 	a.page.Set("demands")
 }
@@ -647,6 +674,10 @@ func (a *app) reloadAsync() {
 	}
 	c := ui.Current()
 	week := a.week.Peek()
+	month := a.reportMonth.Peek()
+	if month == "" {
+		month = time.Now().Format("2006-01")
+	}
 	needBase := len(a.plots.Peek()) == 0 || len(a.users.Peek()) == 0
 	canDashboard := a.can("dashboard:view")
 	canInspect := a.can("inspect:view")
@@ -658,6 +689,7 @@ func (a *app) reloadAsync() {
 	canSales := a.can("sales:view")
 	canTraining := a.can("training:view")
 	canPeople := a.can("people:view")
+	canReport := a.can("report:view")
 	cl := a.client
 	go func() {
 		var (
@@ -740,6 +772,10 @@ func (a *app) reloadAsync() {
 		var warnings []dto.DisciplineWarningDTO
 		var improvements []dto.ImprovementPlanDTO
 		var peopleStats dto.PeopleStats
+		var reportCockpit dto.ReportCockpit
+		var reportWeekly dto.ReportDTO
+		var reportMonthly dto.ReportDTO
+		var reportSnapshots []dto.ReportSnapshotDTO
 		if canInventory {
 			if invBatches, err = cl.InventoryBatches(""); err != nil {
 				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
@@ -813,6 +849,24 @@ func (a *app) reloadAsync() {
 			}
 			if peopleStats, err = cl.PeopleStats(); err != nil {
 				c.Post(func() { a.setNotice("加载人员汇总失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canReport {
+			if reportCockpit, err = cl.ReportCockpit(week); err != nil {
+				c.Post(func() { a.setNotice("加载报表驾驶舱失败："+err.Error(), true) })
+				return
+			}
+			if reportWeekly, err = cl.ReportWeekly(week); err != nil {
+				c.Post(func() { a.setNotice("加载周报失败："+err.Error(), true) })
+				return
+			}
+			if reportMonthly, err = cl.ReportMonthly(month); err != nil {
+				c.Post(func() { a.setNotice("加载月报失败："+err.Error(), true) })
+				return
+			}
+			if reportSnapshots, err = cl.ReportSnapshots("", 20); err != nil {
+				c.Post(func() { a.setNotice("加载报表快照失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -899,6 +953,23 @@ func (a *app) reloadAsync() {
 				if a.piWarning.Peek() == "" && len(warnings) > 0 {
 					a.piWarning.Set(strconv.FormatInt(warnings[0].ID, 10))
 				}
+			}
+			if canReport {
+				cp := reportCockpit
+				a.reportCockpit.Set(&cp)
+				a.reportTrend.Set(cp.Trend)
+				wk := reportWeekly
+				a.reportWeekly.Set(&wk)
+				a.reportWeek.Set(week)
+				mo := reportMonthly
+				a.reportMonthly.Set(&mo)
+				a.reportSnapshots.Set(reportSnapshots)
+			} else {
+				a.reportCockpit.Set(nil)
+				a.reportTrend.Set(nil)
+				a.reportWeekly.Set(nil)
+				a.reportMonthly.Set(nil)
+				a.reportSnapshots.Set(nil)
 			}
 			if a.soCustomer.Peek() == "" && len(salesCustomers) > 0 {
 				a.soCustomer.Set(strconv.FormatInt(salesCustomers[0].ID, 10))

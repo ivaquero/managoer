@@ -21,6 +21,7 @@ import (
 	"mancha/internal/plan"
 	"mancha/internal/platform"
 	"mancha/internal/processing"
+	"mancha/internal/report"
 	"mancha/internal/sales"
 	"mancha/internal/task"
 	"mancha/internal/training"
@@ -44,6 +45,9 @@ func main() {
 	}
 	if err := platform.Seed(db); err != nil {
 		log.Fatalf("seed: %v", err)
+	}
+	if err := report.Seed(db); err != nil {
+		log.Fatalf("seed report: %v", err)
 	}
 
 	hub := sse.NewHub(16)
@@ -81,6 +85,7 @@ func main() {
 	sales.RegisterRoutes(protected, db, hub)
 	training.RegisterRoutes(protected, db)
 	people.RegisterRoutes(protected, db)
+	report.RegisterRoutes(protected, db)
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

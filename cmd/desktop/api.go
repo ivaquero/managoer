@@ -645,6 +645,103 @@ func (c apiClient) SalesDeliveries(orderID int64) ([]dto.SalesDeliveryDTO, error
 	return out, err
 }
 
+// ===== M12 报表驾驶舱 =====
+
+func (c apiClient) ReportCockpit(week string) (dto.ReportCockpit, error) {
+	var out dto.ReportCockpit
+	path := "/api/v1/reports/cockpit"
+	if week != "" {
+		path += "?week=" + url.QueryEscape(week)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) ReportWeekly(week string) (dto.ReportDTO, error) {
+	var out dto.ReportDTO
+	path := "/api/v1/reports/weekly"
+	if week != "" {
+		path += "?week=" + url.QueryEscape(week)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) ReportMonthly(month string) (dto.ReportDTO, error) {
+	var out dto.ReportDTO
+	path := "/api/v1/reports/monthly"
+	if month != "" {
+		path += "?month=" + url.QueryEscape(month)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) ReportSnapshots(kind string, limit int) ([]dto.ReportSnapshotDTO, error) {
+	var out []dto.ReportSnapshotDTO
+	q := url.Values{}
+	if kind != "" {
+		q.Set("kind", kind)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/api/v1/reports/snapshots"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) GenerateReportSnapshot(kind, period, idemKey string) (dto.ReportSnapshotDTO, error) {
+	var out dto.ReportSnapshotDTO
+	err := c.do(http.MethodPost, "/api/v1/reports/snapshots", dto.CreateReportSnapshotRequest{Kind: kind, Period: period}, &out, idemKey)
+	return out, err
+}
+
+// ReportExport 下载报表 CSV（接口返回 text/csv 附件，不包 JSON envelope）；返回文件名与内容。
+func (c apiClient) ReportExport(kind, period string) (string, []byte, error) {
+	q := url.Values{}
+	q.Set("kind", kind)
+	if period != "" {
+		q.Set("period", period)
+	}
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/reports/export?"+q.Encode(), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("无法连接后端服务：%w", err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return "", nil, err
+	}
+	if resp.StatusCode >= 400 {
+		var env envelope
+		if json.Unmarshal(raw, &env) == nil && env.Message != "" {
+			return "", nil, errors.New(env.Message)
+		}
+		return "", nil, fmt.Errorf("导出失败（HTTP %d）", resp.StatusCode)
+	}
+	name := kind + "-" + period + ".csv"
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		if i := strings.Index(cd, `filename="`); i >= 0 {
+			rest := cd[i+len(`filename="`):]
+			if j := strings.Index(rest, `"`); j >= 0 && j > 0 {
+				name = rest[:j]
+			}
+		}
+	}
+	return name, raw, nil
+}
+
 // streamEvents 建立 SSE 长连接，断线后自动重连，直到 ctx 取消。
 // onStatus / onEvent 在读取 goroutine 中回调，调用方需自行切回 UI 主线程。
 func (c apiClient) streamEvents(ctx context.Context, topics string, onStatus func(bool), onEvent func(sse.Event)) {

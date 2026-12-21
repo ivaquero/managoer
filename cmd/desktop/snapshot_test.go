@@ -245,6 +245,88 @@ func TestSnapshots(t *testing.T) {
 	}
 	save("15-people", tp)
 	tp.Close()
+
+	// M12 报表驾驶舱：驾驶舱 KPI、近 6 周趋势、周报/月报正文、快照列表。
+	r := fixtureApp()
+	r.perms.Set(append(r.perms.Peek(), "report:view", "report:manage"))
+	kpi := dto.ReportKPI{
+		LeafSupplyRate: 0.8333, LeafItems: 6, LeafMet: 5, ShortageCount: 1,
+		TaskOnTimeRate: 0.7273, TasksTotal: 14, TasksDone: 11, TasksOverdue: 2, ExecRecordRate: 0.8182,
+		RectOnTimeRate: 1, RectTotal: 2, RectClosed: 1, RectOpen: 1, RectSubmitted: 0, RectOverdue: 0,
+		LossRate: ptrFloatLocal(0.041), QualityPassRate: ptrFloatLocal(0.75), TrialSuccessRate: ptrFloatLocal(0.8),
+	}
+	trend := []dto.ReportTrendPoint{
+		{Week: "2026-W47", LeafItems: 6, LeafMet: 6, LeafSupplyRate: 1, TasksTotal: 12, TasksDone: 10, TasksOverdue: 1, TaskOnTimeRate: 0.9, RectClosed: 2, RectOnTimeRate: 1, SalesAmount: 412.5},
+		{Week: "2026-W48", LeafItems: 6, LeafMet: 5, LeafSupplyRate: 0.8333, ShortageCount: 1, TasksTotal: 13, TasksDone: 11, TasksOverdue: 1, TaskOnTimeRate: 0.9091, RectClosed: 2, RectOnTimeRate: 0.5, SalesAmount: 356},
+		{Week: "2026-W49", LeafItems: 6, LeafMet: 6, LeafSupplyRate: 1, TasksTotal: 14, TasksDone: 12, TasksOverdue: 0, TaskOnTimeRate: 1, RectClosed: 3, RectOnTimeRate: 1, SalesAmount: 498.8},
+		{Week: "2026-W50", LeafItems: 6, LeafMet: 5, LeafSupplyRate: 0.8333, ShortageCount: 1, TasksTotal: 14, TasksDone: 10, TasksOverdue: 3, TaskOnTimeRate: 0.7, RectClosed: 2, RectOnTimeRate: 1, SalesAmount: 310},
+		{Week: "2026-W51", LeafItems: 6, LeafMet: 5, LeafSupplyRate: 0.8333, ShortageCount: 1, TasksTotal: 13, TasksDone: 11, TasksOverdue: 1, TaskOnTimeRate: 0.8182, RectClosed: 1, RectOnTimeRate: 1, SalesAmount: 388.2},
+		{Week: "2026-W52", LeafItems: 6, LeafMet: 5, LeafSupplyRate: 0.8333, ShortageCount: 1, TasksTotal: 14, TasksDone: 11, TasksOverdue: 2, TaskOnTimeRate: 0.7273, RectClosed: 1, RectOnTimeRate: 1, SalesAmount: 285.5},
+	}
+	metrics := []dto.ReportMetric{
+		{Category: "需求与计划", Name: "需求合计", Value: "285.0 kg"},
+		{Category: "需求与计划", Name: "计划行数", Value: "7 行"},
+		{Category: "需求与计划", Name: "预计采收", Value: "310.0 kg"},
+		{Category: "需求与计划", Name: "实际采收回写", Value: "142.0 kg"},
+		{Category: "农事执行", Name: "执行记录", Value: "6 条"},
+		{Category: "农事执行", Name: "执行完成量", Value: "132.0 kg"},
+		{Category: "检查整改", Name: "检查单", Value: "3 张"},
+		{Category: "库存", Name: "入库", Value: "120.0 kg"},
+		{Category: "库存", Name: "出库", Value: "58.0 kg"},
+		{Category: "库存", Name: "损耗", Value: "8.0 kg"},
+		{Category: "销售配送", Name: "销售订单", Value: "4 单"},
+		{Category: "销售配送", Name: "销售金额", Value: "285.5 元"},
+		{Category: "加工管理", Name: "加工批次", Value: "2 批"},
+		{Category: "知识培训", Name: "培训场次", Value: "1 场"},
+		{Category: "人员纪律", Name: "警告留痕", Value: "1 条"},
+		{Category: "试种评估", Name: "试种批次", Value: "2 批"},
+	}
+	risks := []string{"断档品种 1 项，需优先排产或调拨", "逾期未完成任务 2 项", "质量合格率 75.0%，低于 80%"}
+	r.reportCockpit.Set(&dto.ReportCockpit{
+		Week: "2026-W52", StartDate: "2026-12-21", EndDate: "2026-12-27",
+		KPI: kpi, Trend: trend, Metrics: metrics, Risks: risks, SalesAmount: 285.5, SnapshotCount: 2,
+		GeneratedAt: time.Date(2026, 12, 21, 17, 30, 0, 0, time.Local),
+	})
+	r.reportTrend.Set(trend)
+	r.reportWeek.Set("2026-W52")
+	r.reportMonth.Set("2026-12")
+	r.reportWeekly.Set(&dto.ReportDTO{
+		Kind: "weekly", Period: "2026-W52", Title: "2026-W52 周报", StartDate: "2026-12-21", EndDate: "2026-12-27",
+		Weeks: []string{"2026-W52"}, KPI: kpi, DemandKg: 285, PlanRows: 7, PlannedHarvestKg: 310, ActualHarvestKg: 142,
+		Executions: 6, ExecQtyKg: 132, SalesOrders: 4, SalesAmount: 285.5, Deliveries: 2,
+		ProcessingBatches: 2, ProcessingOutputKg: 38, TrainingSessions: 1, TrainingAttendees: 4,
+		WarningsIssued: 1, Improvements: 1, TrialBatches: 2, TrialSuccess: 1,
+		Highlights:  []string{"销售订单 4 单，金额 285.5 元", "培训 1 场、参训 4 人次"},
+		Risks:       []string{"断档品种 1 项，需优先排产或调拨", "逾期未完成任务 2 项", "质量合格率 75.0%，低于 80%"},
+		GeneratedAt: time.Date(2026, 12, 21, 17, 30, 0, 0, time.Local),
+	})
+	r.reportMonthly.Set(&dto.ReportDTO{
+		Kind: "monthly", Period: "2026-12", Title: "2026-12 月报", StartDate: "2026-12-01", EndDate: "2026-12-31",
+		Weeks: []string{"2026-W50", "2026-W51", "2026-W52"}, KPI: kpi, DemandKg: 1120, PlanRows: 28, PlannedHarvestKg: 1260, ActualHarvestKg: 980,
+		Executions: 25, ExecQtyKg: 906, SalesOrders: 15, SalesAmount: 1684.5, Deliveries: 9,
+		ProcessingBatches: 6, ProcessingOutputKg: 142, TrainingSessions: 3, TrainingAttendees: 11,
+		WarningsIssued: 2, Improvements: 1, TrialBatches: 4, TrialSuccess: 2,
+		Highlights:  []string{"任务按时完成率 82.0%（已完成 39 项）", "销售订单 15 单，金额 1684.5 元"},
+		Risks:       []string{"断档品种 2 项，需优先排产或调拨", "质量合格率 75.0%，低于 80%"},
+		GeneratedAt: time.Date(2026, 12, 21, 17, 35, 0, 0, time.Local),
+	})
+	r.reportSnapshots.Set([]dto.ReportSnapshotDTO{
+		{ID: 2, Kind: "monthly", Period: "2026-12", Title: "2026-12 月报", Version: 1, GeneratorName: "陈场长", GeneratedAt: time.Date(2026, 12, 21, 17, 35, 0, 0, time.Local)},
+		{ID: 1, Kind: "weekly", Period: "2026-W52", Title: "2026-W52 周报", Version: 2, GeneratorName: "陈场长", GeneratedAt: time.Date(2026, 12, 21, 17, 30, 0, 0, time.Local)},
+	})
+	tr := ui.NewTester(r.root, 1360, 860)
+	if err := tr.Click("报表驾驶舱"); err != nil {
+		t.Fatal(err)
+	}
+	save("16-report", tr)
+	tr.Frame()
+	tr.Scroll(ui.Point{X: 1020, Y: 300}, 0, 500)
+	tr.Frame()
+	save("17-report-detail", tr)
+	tr.Scroll(ui.Point{X: 1020, Y: 300}, 0, 1750)
+	tr.Frame()
+	save("18-report-snapshots", tr)
+	tr.Close()
 }
 
 func ptrTimeLocal(t time.Time) *time.Time { return &t }

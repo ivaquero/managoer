@@ -820,3 +820,84 @@ test "$CODE_PEOPLE_EMP" = "403"
 CODE_PEOPLE_WORKER="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/people/warnings" -H "Authorization: Bearer $TOKEN_W")"
 echo "worker people warnings => http $CODE_PEOPLE_WORKER (expect 403)"
 test "$CODE_PEOPLE_WORKER" = "403"
+
+say "P2 module: M12 report cockpit (cockpit / weekly / monthly / snapshots / CSV export)"
+curl -sf "$BASE/api/v1/reports/cockpit?week=$WEEK" -H "$AUTH" >"$TMP/rp_cockpit.json"
+python - "$TMP/rp_cockpit.json" "$WEEK" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; week=sys.argv[2]
+t=d["trend"]
+print("cockpit:", d["week"], "trend", len(t), "metrics", len(d["metrics"]), "snapshots", d["snapshot_count"], "risks", len(d["risks"]))
+assert d["week"]==week and len(t)==6 and t[5]["week"]==week and t[0]["week"]<week
+assert len(d["metrics"])>0 and "leaf_supply_rate" in d["kpi"] and d["start_date"]!="" and d["end_date"]!=""
+PY
+curl -sf "$BASE/api/v1/reports/weekly?week=$WEEK" -H "$AUTH" >"$TMP/rp_week.json"
+python - "$TMP/rp_week.json" "$WEEK" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; week=sys.argv[2]
+print("weekly:", d["title"], d["period"], d["start_date"], "~", d["end_date"], "weeks", d["weeks"])
+assert d["kind"]=="weekly" and d["period"]==week and d["title"]==week+" 周报" and d["weeks"]==[week]
+assert d["generated_at"]!="" and len(d["kpi"])>=10
+PY
+MONTH="$(date +%Y-%m)"
+curl -sf "$BASE/api/v1/reports/monthly?month=$MONTH" -H "$AUTH" >"$TMP/rp_month.json"
+python - "$TMP/rp_month.json" "$MONTH" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; month=sys.argv[2]
+print("monthly:", d["title"], d["period"], "weeks", ",".join(d["weeks"]))
+assert d["kind"]=="monthly" and d["period"]==month and d["title"]==month+" 月报" and len(d["weeks"])>=1
+assert d["start_date"]==month+"-01"
+PY
+CODE_BADWEEK="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/reports/weekly?week=2026-13" -H "$AUTH")"
+echo "invalid week => http $CODE_BADWEEK (expect 400)"
+test "$CODE_BADWEEK" = "400"
+curl -sf -X POST "$BASE/api/v1/reports/snapshots" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-report-$SUFFIX" -d "{\"kind\":\"weekly\",\"period\":\"$WEEK\"}" >"$TMP/rp_snap.json"
+python - "$TMP/rp_snap.json" "$WEEK" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; week=sys.argv[2]
+print("snapshot:", d["kind"], d["period"], "v"+str(d["version"]), d["generator_name"])
+assert d["kind"]=="weekly" and d["period"]==week and d["version"]>=1 and d["generator_name"]!=""
+assert d["payload"]["kind"]=="weekly" and "kpi" in d["payload"]
+PY
+SV1="$(jget "$TMP/rp_snap.json" 'd["data"]["version"]')"
+curl -sf -X POST "$BASE/api/v1/reports/snapshots" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-report-$SUFFIX" -d "{\"kind\":\"weekly\",\"period\":\"$WEEK\"}" >"$TMP/rp_snap_replay.json"
+SV_REPLAY="$(jget "$TMP/rp_snap_replay.json" 'd["data"]["version"]')"
+curl -sf -X POST "$BASE/api/v1/reports/snapshots" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-report2-$SUFFIX" -d "{\"kind\":\"weekly\",\"period\":\"$WEEK\"}" >"$TMP/rp_snap2.json"
+SV2="$(jget "$TMP/rp_snap2.json" 'd["data"]["version"]')"
+echo "snapshot version: first=v$SV1 replay=v$SV_REPLAY next=v$SV2"
+test "$SV_REPLAY" = "$SV1"
+test "$SV2" = "$((SV1 + 1))"
+curl -sf "$BASE/api/v1/reports/snapshots?kind=weekly&limit=20" -H "$AUTH" >"$TMP/rp_snaps.json"
+python - "$TMP/rp_snaps.json" "$WEEK" "$SV2" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; week=sys.argv[2]; ver=int(sys.argv[3])
+hit=[s for s in d if s["period"]==week and s["version"]==ver]
+print("snapshots weekly:", len(d), "latest hit:", bool(hit))
+assert hit, "最新周报快照应在列表中"
+PY
+curl -sf -D "$TMP/rp_csv.h" -o "$TMP/rp_week.csv" "$BASE/api/v1/reports/export?kind=weekly&period=$WEEK" -H "$AUTH"
+python - "$TMP/rp_csv.h" "$TMP/rp_week.csv" "$WEEK" <<'PY'
+import sys
+h=open(sys.argv[1],encoding="latin-1").read(); raw=open(sys.argv[2],"rb").read(); week=sys.argv[3]
+print("export headers:", [l for l in h.splitlines() if l.lower().startswith(("content-type","content-disposition"))])
+assert f'mancha-report-weekly-{week}.csv' in h and "text/csv" in h.lower()
+assert raw[:3]==b"\xef\xbb\xbf", "CSV 应带 UTF-8 BOM"
+t=raw[3:].decode("utf-8")
+assert "报表信息,类型,周报" in t and f"报表信息,周期,{week}" in t and "绩效指标," in t and "元数据,生成时间" in t
+PY
+curl -sf -o "$TMP/rp_month.csv" "$BASE/api/v1/reports/export?kind=monthly&period=$MONTH" -H "$AUTH"
+python - "$TMP/rp_month.csv" "$MONTH" <<'PY'
+import sys
+raw=open(sys.argv[1],"rb").read(); month=sys.argv[2]
+assert raw[:3]==b"\xef\xbb\xbf" and f"报表信息,周期,{month}".encode() in raw
+print("monthly csv bytes:", len(raw))
+PY
+CODE_RP_WORKER="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/reports/cockpit" -H "Authorization: Bearer $TOKEN_W")"
+echo "worker report cockpit => http $CODE_RP_WORKER (expect 403)"
+test "$CODE_RP_WORKER" = "403"
+CODE_RP_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/reports/snapshots" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee report snapshots => http $CODE_RP_EMP (expect 403)"
+test "$CODE_RP_EMP" = "403"
+CODE_RP_WORKER_POST="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/reports/snapshots" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d "{\"kind\":\"weekly\",\"period\":\"$WEEK\"}")"
+echo "worker report snapshot create => http $CODE_RP_WORKER_POST (expect 403)"
+test "$CODE_RP_WORKER_POST" = "403"

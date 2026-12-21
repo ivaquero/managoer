@@ -53,7 +53,7 @@ flowchart LR
 | M9 知识与培训 | SOP 文档与发布、培训场次、签到与简单考试、汇总统计 | 已完成 |
 | M10 人员与纪律 | 岗位职责与 A/B 角、交接、书面警告与证据链、改进期（只留痕） | 已完成 |
 | M11 试种评估 | 试验批次、产量 / 成本 / 病虫害 / 市场接受度 / 复种价值与结论 | 已完成 |
-| M12 报表驾驶舱 | 周报、月报、导出、管理驾驶舱 | 进行中 |
+| M12 报表驾驶舱 | 周报、月报、CSV 导出、管理驾驶舱（只读业务数据实时聚合） | 已完成 |
 | M13 餐饮休闲 | 菜单、成本、卫生检查、采购、预订 | 规划中 |
 
 ## 快速开始
@@ -73,7 +73,7 @@ go run ./cmd/desktop
 
 > 本地开发提示：PostgreSQL 19 在 Windows 下偶发 autovacuum worker 崩溃（退出码 5），可在 `.dev/pgdata/postgresql.conf` 追加 `autovacuum = off`。
 
-演示账号（种子自动写入，初始密码 `farm123456`）：
+演示账号（种子自动写入，初始密码 `mancha123`）：
 
 | 用户名 | 姓名 | 角色 | 权限要点 |
 | --- | --- | --- | --- |
@@ -133,7 +133,7 @@ mancha/
 ```bash
 go vet ./...
 go test ./...                                           # 单测 + 视图测试 + 无窗口快照
-MANCHA_PASS=farm123456 bash scripts/smoke.sh            # 端到端冒烟（需先启动后端）
+MANCHA_PASS=mancha123 bash scripts/smoke.sh            # 端到端冒烟（需先启动后端）
 go test ./cmd/desktop -run AgainstServer -v -count=1    # 桌面端 ↔ 真实后端契约测试
 go test ./cmd/desktop -run TestSnapshots                # 重新生成 docs/snapshots/*.png
 GOOS=darwin GOARCH=arm64 go build -o /tmp/mancha-desktop ./cmd/desktop   # 交叉编译验证
@@ -143,4 +143,4 @@ GOOS=darwin GOARCH=arm64 go build -o /tmp/mancha-desktop ./cmd/desktop   # 交�
 
 - 软件设计（架构、技术选型、数据模型、接口、权限、部署与里程碑）：`design.md`
 - 各批次实现报告与桌面端快照：`docs/`（本地生成，未纳入版本库）
-- 剩余规划：M12 报表驾驶舱（周报、月报、导出、管理驾驶舱）、M13 餐饮休闲
+- 剩余规划：M13 餐饮休闲（菜单、成本、卫生检查、采购、预订）

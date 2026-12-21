@@ -1,7 +1,11 @@
 // Package dto 定义前后端共享的请求/响应结构体。
 package dto
 
-import "time"
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
 
 // APIResponse 是统一响应包裹。
 type APIResponse struct {
@@ -1026,4 +1030,166 @@ type PeopleStats struct {
 	ImprovementOngoing  int `json:"improvement_ongoing"`
 	ImprovementClosed   int `json:"improvement_closed"`
 	ImprovementPassed   int `json:"improvement_passed"`
+}
+
+// ===== M12 报表驾驶舱 =====
+
+// ReportKPI 是周报/月报的核心指标：叶菜供应与任务/整改按报表期间统计，P1 比率为累计口径。
+type ReportKPI struct {
+	LeafSupplyRate   float64  `json:"leaf_supply_rate"`
+	LeafItems        int      `json:"leaf_items"`
+	LeafMet          int      `json:"leaf_met"`
+	ShortageCount    int      `json:"shortage_count"`
+	TaskOnTimeRate   float64  `json:"task_on_time_rate"`
+	TasksTotal       int      `json:"tasks_total"`
+	TasksDone        int      `json:"tasks_done"`
+	TasksOverdue     int      `json:"tasks_overdue"`
+	ExecRecordRate   float64  `json:"exec_record_rate"`
+	RectOnTimeRate   float64  `json:"rect_on_time_rate"`
+	RectTotal        int      `json:"rect_total"`
+	RectClosed       int      `json:"rect_closed"`
+	RectOpen         int      `json:"rect_open"`
+	RectSubmitted    int      `json:"rect_submitted"`
+	RectOverdue      int      `json:"rect_overdue"`
+	LossRate         *float64 `json:"loss_rate"`
+	QualityPassRate  *float64 `json:"quality_pass_rate"`
+	TrialSuccessRate *float64 `json:"trial_success_rate"`
+}
+
+// ReportMetric 是报表展示的一行业务量指标（服务端整理，桌面端直接渲染）。
+type ReportMetric struct {
+	Category string `json:"category"`
+	Name     string `json:"name"`
+	Value    string `json:"value"`
+}
+
+// ReportDTO 是周报/月报内容，全部由业务数据只读聚合，不手工填数。
+type ReportDTO struct {
+	Kind               string    `json:"kind"`   // weekly / monthly
+	Period             string    `json:"period"` // YYYY-Www / YYYY-MM
+	Title              string    `json:"title"`
+	StartDate          string    `json:"start_date"`
+	EndDate            string    `json:"end_date"`
+	Weeks              []string  `json:"weeks"`
+	KPI                ReportKPI `json:"kpi"`
+	DemandKg           float64   `json:"demand_kg"`
+	PlanRows           int       `json:"plan_rows"`
+	PlannedHarvestKg   float64   `json:"planned_harvest_kg"`
+	ActualHarvestKg    float64   `json:"actual_harvest_kg"`
+	Executions         int       `json:"executions"`
+	ExecQtyKg          float64   `json:"exec_qty_kg"`
+	Inspections        int       `json:"inspections"`
+	StockInKg          float64   `json:"stock_in_kg"`
+	StockOutKg         float64   `json:"stock_out_kg"`
+	StockLossKg        float64   `json:"stock_loss_kg"`
+	SalesOrders        int       `json:"sales_orders"`
+	SalesAmount        float64   `json:"sales_amount"`
+	Deliveries         int       `json:"deliveries"`
+	ProcessingBatches  int       `json:"processing_batches"`
+	ProcessingOutputKg float64   `json:"processing_output_kg"`
+	TrainingSessions   int       `json:"training_sessions"`
+	TrainingAttendees  int       `json:"training_attendees"`
+	WarningsIssued     int       `json:"warnings_issued"`
+	Improvements       int       `json:"improvements"`
+	TrialBatches       int       `json:"trial_batches"`
+	TrialSuccess       int       `json:"trial_success"`
+	Highlights         []string  `json:"highlights"`
+	Risks              []string  `json:"risks"`
+	GeneratedAt        time.Time `json:"generated_at"`
+}
+
+// Metrics 将报表业务量整理为展示行，供桌面端报表与驾驶舱直接渲染。
+func (r ReportDTO) Metrics() []ReportMetric {
+	row := func(cat, name, val string) ReportMetric {
+		return ReportMetric{Category: cat, Name: name, Value: val}
+	}
+	kg := func(v float64) string { return fmt.Sprintf("%.1f kg", v) }
+	return []ReportMetric{
+		row("需求与计划", "需求合计", kg(r.DemandKg)),
+		row("需求与计划", "计划行数", fmt.Sprintf("%d 行", r.PlanRows)),
+		row("需求与计划", "预计采收", kg(r.PlannedHarvestKg)),
+		row("需求与计划", "实际采收回写", kg(r.ActualHarvestKg)),
+		row("农事执行", "执行记录", fmt.Sprintf("%d 条", r.Executions)),
+		row("农事执行", "执行完成量", kg(r.ExecQtyKg)),
+		row("检查整改", "检查单", fmt.Sprintf("%d 张", r.Inspections)),
+		row("检查整改", "整改单", fmt.Sprintf("%d 张", r.KPI.RectTotal)),
+		row("库存", "入库", kg(r.StockInKg)),
+		row("库存", "出库", kg(r.StockOutKg)),
+		row("库存", "损耗", kg(r.StockLossKg)),
+		row("销售配送", "销售订单", fmt.Sprintf("%d 单", r.SalesOrders)),
+		row("销售配送", "销售金额", fmt.Sprintf("%.1f 元", r.SalesAmount)),
+		row("销售配送", "配送次数", fmt.Sprintf("%d 次", r.Deliveries)),
+		row("加工管理", "加工批次", fmt.Sprintf("%d 批", r.ProcessingBatches)),
+		row("加工管理", "加工产出", kg(r.ProcessingOutputKg)),
+		row("知识培训", "培训场次", fmt.Sprintf("%d 场", r.TrainingSessions)),
+		row("知识培训", "参训出席", fmt.Sprintf("%d 人次", r.TrainingAttendees)),
+		row("人员纪律", "警告留痕", fmt.Sprintf("%d 条", r.WarningsIssued)),
+		row("人员纪律", "改进期", fmt.Sprintf("%d 项", r.Improvements)),
+		row("试种评估", "试种批次", fmt.Sprintf("%d 批", r.TrialBatches)),
+		row("试种评估", "试种成功", fmt.Sprintf("%d 批", r.TrialSuccess)),
+	}
+}
+
+// PeriodLabel 返回报表区间文本。
+func (r ReportDTO) PeriodLabel() string {
+	return r.StartDate + " ~ " + r.EndDate
+}
+
+// ReportTrendPoint 是管理驾驶舱的周趋势点。
+type ReportTrendPoint struct {
+	Week           string   `json:"week"`
+	LeafSupplyRate float64  `json:"leaf_supply_rate"`
+	LeafItems      int      `json:"leaf_items"`
+	LeafMet        int      `json:"leaf_met"`
+	ShortageCount  int      `json:"shortage_count"`
+	TaskOnTimeRate float64  `json:"task_on_time_rate"`
+	TasksTotal     int      `json:"tasks_total"`
+	TasksDone      int      `json:"tasks_done"`
+	TasksOverdue   int      `json:"tasks_overdue"`
+	RectOnTimeRate float64  `json:"rect_on_time_rate"`
+	RectClosed     int      `json:"rect_closed"`
+	RectOverdue    int      `json:"rect_overdue"`
+	LossRate       *float64 `json:"loss_rate"`
+	SalesAmount    float64  `json:"sales_amount"`
+}
+
+// ReportCockpit 是管理驾驶舱：本周指标 + 近 6 周趋势 + 本周业务量 + 风险提示。
+type ReportCockpit struct {
+	Week          string             `json:"week"`
+	StartDate     string             `json:"start_date"`
+	EndDate       string             `json:"end_date"`
+	KPI           ReportKPI          `json:"kpi"`
+	Trend         []ReportTrendPoint `json:"trend"`
+	Metrics       []ReportMetric     `json:"metrics"`
+	Risks         []string           `json:"risks"`
+	SalesAmount   float64            `json:"sales_amount"`
+	SnapshotCount int                `json:"snapshot_count"`
+	GeneratedAt   time.Time          `json:"generated_at"`
+}
+
+// ReportSnapshotDTO 是已保存的周报/月报快照；payload 为完整 ReportDTO。
+type ReportSnapshotDTO struct {
+	ID            int64           `json:"id"`
+	Kind          string          `json:"kind"`
+	Period        string          `json:"period"`
+	Title         string          `json:"title"`
+	Payload       json.RawMessage `json:"payload"`
+	GeneratedBy   *int64          `json:"generated_by,omitempty"`
+	GeneratorName string          `json:"generator_name"`
+	GeneratedAt   time.Time       `json:"generated_at"`
+	Version       int             `json:"version"`
+}
+
+// CreateReportSnapshotRequest 生成或刷新指定报表快照；period 省略时取当前周/当前月。
+type CreateReportSnapshotRequest struct {
+	Kind   string `json:"kind"`             // weekly / monthly
+	Period string `json:"period,omitempty"` // YYYY-Www / YYYY-MM
+}
+
+// KindLabel 返回报表类型中文名。
+func KindLabel(kind string) string {
+	if kind == "monthly" {
+		return "月报"
+	}
+	return "周报"
 }

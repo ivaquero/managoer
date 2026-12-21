@@ -115,6 +115,9 @@ func (a *app) shell() {
 				ui.SidebarItem("people", nil, "人员与纪律")
 				ui.SidebarItem("trial", nil, "试种评估")
 			})
+			ui.SidebarSection("P2 决策支持", nil, func() {
+				ui.SidebarItem("report", nil, "报表驾驶舱")
+			})
 		}).Label("功能导航").Style(s.Of(s.Width(200), s.Height(s.Fill), s.Shrink(0),
 			s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)))
 
@@ -146,6 +149,8 @@ func (a *app) shell() {
 						a.peoplePage()
 					case "trial":
 						a.trialPage()
+					case "report":
+						a.reportPage()
 					default:
 						a.plotsPage()
 					}
