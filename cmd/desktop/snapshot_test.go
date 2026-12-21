@@ -327,6 +327,19 @@ func TestSnapshots(t *testing.T) {
 	tr.Frame()
 	save("18-report-snapshots", tr)
 	tr.Close()
+
+	// M13 餐饮休闲：KPI、菜品与成本、每日菜单、卫生检查、采购与预订。
+	dn := diningFixture("dining:view", "dining:manage")
+	tdn := ui.NewTester(dn.root, 1360, 860)
+	if err := tdn.Click("餐饮休闲"); err != nil {
+		t.Fatal(err)
+	}
+	save("19-dining", tdn)
+	tdn.Frame()
+	tdn.Scroll(ui.Point{X: 1020, Y: 300}, 0, 850)
+	tdn.Frame()
+	save("20-dining-detail", tdn)
+	tdn.Close()
 }
 
 func ptrTimeLocal(t time.Time) *time.Time { return &t }

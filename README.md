@@ -28,7 +28,7 @@ flowchart LR
   G --> B
 ```
 
-Tres líneas de negocio: cultivo y cría (hojas verdes de primera y segunda tanda, solanáceas, cucurbitáceas, raíces, aromáticas, cultivos extensivos y ganadería), procesamiento (masas, productos estofados y otros semielaborados) y restauración (foco futuro).
+Tres líneas de negocio: cultivo y cría (hojas verdes de primera y segunda tanda, solanáceas, cucurbitáceas, raíces, aromáticas, cultivos extensivos y ganadería), procesamiento (masas, productos estofados y otros semielaborados) y restauración (menús, costos, inspección sanitaria, compras y reservas).
 
 **Límites**: sin microservicios, Kubernetes ni colas de mensajes; no es un ERP completo y por ahora no hay aplicación móvil. El software solo registra, resume y alerta; no decide automáticamente despidos ni sanciones.
 
@@ -56,7 +56,7 @@ Tres líneas de negocio: cultivo y cría (hojas verdes de primera y segunda tand
 | M10 Personal y disciplina | Responsabilidades del puesto y suplentes A/B, traspasos de turno, amonestaciones escritas con cadena de evidencia, período de mejora (solo registro) | Completado |
 | M11 Evaluación de ensayos | Lotes experimentales, rendimiento / costo / plagas / aceptación de mercado / valor de resiembra y conclusión | Completado |
 | M12 Panel de informes | Informe semanal, informe mensual, exportación CSV, panel de dirección (agregación en tiempo real de solo lectura) | Completado |
-| M13 Restauración y ocio | Menús, costos, inspección sanitaria, compras, reservas | En planificación |
+| M13 Restauración y ocio | Menús y costos, menú diario, inspección sanitaria y rectificación, compras, reservas | Completado |
 
 ## Inicio rápido
 
@@ -120,7 +120,8 @@ mancha/
 │  ├─ training/        # M9 Conocimiento y capacitación
 │  ├─ people/          # M10 Personal y disciplina
 │  ├─ trial/           # M11 Evaluación de ensayos
-│  └─ report/          # M12 Panel de informes
+│  ├─ report/          # M12 Panel de informes
+│  └─ dining/          # M13 Restauración y ocio (menús, costos, higiene, compras, reservas)
 ├─ pkg/                # dto / errs / validate / sse
 ├─ migrations/         # Migraciones de PostgreSQL (embed, se ejecutan por orden de nombre)
 ├─ scripts/smoke.sh    # Prueba de humo de extremo a extremo
@@ -146,4 +147,4 @@ GOOS=darwin GOARCH=arm64 go build -o /tmp/mancha-desktop ./cmd/desktop   # Verif
 
 - Diseño de software (arquitectura, selección tecnológica, modelo de datos, API, permisos, despliegue e hitos): `docs/design.md`
 - Informes de implementación por lote y capturas del escritorio: `docs/` (artefactos locales, no versionados)
-- Plan pendiente: M13 Restauración y ocio (menús, costos, inspección sanitaria, compras, reservas)
+- Hoja de ruta: M0–M13 completados; próximos pasos (móvil, mejoras operativas) a definir

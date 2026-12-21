@@ -901,3 +901,128 @@ test "$CODE_RP_EMP" = "403"
 CODE_RP_WORKER_POST="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/reports/snapshots" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d "{\"kind\":\"weekly\",\"period\":\"$WEEK\"}")"
 echo "worker report snapshot create => http $CODE_RP_WORKER_POST (expect 403)"
 test "$CODE_RP_WORKER_POST" = "403"
+
+say "P2 module: M13 dining (dishes / menu / hygiene / purchases / reservations / stats)"
+TODAY="$(python -c 'import datetime;print(datetime.date.today().isoformat())')"
+TOMORROW="$(python -c 'import datetime;print((datetime.date.today()+datetime.timedelta(days=1)).isoformat())')"
+curl -sf -X POST "$BASE/api/v1/dining/dishes" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-dining-dish-$SUFFIX" -d "{\"name\":\"酸辣土豆丝-$SUFFIX\",\"category\":\"热菜\",\"price\":20,\"cost\":8}" >"$TMP/dn_dish.json"
+python - "$TMP/dn_dish.json" "$SUFFIX" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; sfx=sys.argv[2]
+print("dish:", d["id"], d["name"], "price", d["price"], "cost", d["cost"], "margin", d["margin"], "cost_rate", d["cost_rate"])
+assert d["name"]=="酸辣土豆丝-"+sfx and d["price"]==20 and d["cost"]==8 and abs(d["margin"]-12)<1e-9
+assert abs(d["cost_rate"]-0.4)<1e-9 and d["created_by_name"]!=""
+PY
+DISH_ID="$(jget "$TMP/dn_dish.json" 'd["data"]["id"]')"
+curl -sf "$BASE/api/v1/dining/dishes" -H "$AUTH" >"$TMP/dn_dishes.json"
+python - "$TMP/dn_dishes.json" "$DISH_ID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; did=int(sys.argv[2])
+print("dishes:", len(d), "hit:", any(x["id"]==did for x in d))
+assert any(x["id"]==did for x in d)
+PY
+CODE_DN_BAD="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/dining/dishes" -H "$AUTH" -H "Content-Type: application/json" -d '{"name":"负价菜","price":-1}')"
+echo "invalid dish price => http $CODE_DN_BAD (expect 400)"
+test "$CODE_DN_BAD" = "400"
+curl -sf -X POST "$BASE/api/v1/dining/menu" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-dining-menu-$SUFFIX" -d "{\"menu_date\":\"$TODAY\",\"meal\":\"lunch\",\"dish_id\":$DISH_ID}" >"$TMP/dn_menu.json"
+python - "$TMP/dn_menu.json" "$DISH_ID" "$SUFFIX" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; did=int(sys.argv[2]); sfx=sys.argv[3]
+print("menu entry:", d["meal"], d["dish_name"], "price", d["price"], "cost", d["cost"])
+assert d["dish_id"]==did and d["dish_name"]=="酸辣土豆丝-"+sfx and d["price"]==20 and d["cost"]==8
+PY
+MENU_ID="$(jget "$TMP/dn_menu.json" 'd["data"]["id"]')"
+curl -sf "$BASE/api/v1/dining/menu?date=$TODAY" -H "$AUTH" >"$TMP/dn_menu_list.json"
+python - "$TMP/dn_menu_list.json" "$MENU_ID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; mid=int(sys.argv[2])
+print("menu today:", len(d), "hit:", any(x["id"]==mid for x in d))
+assert any(x["id"]==mid for x in d)
+PY
+CODE_DN_MENU_BAD="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/dining/menu?date=2026-13-01" -H "$AUTH")"
+echo "invalid menu date => http $CODE_DN_MENU_BAD (expect 400)"
+test "$CODE_DN_MENU_BAD" = "400"
+curl -sf -X DELETE "$BASE/api/v1/dining/menu/$MENU_ID" -H "$AUTH" >"$TMP/dn_menu_del.json"
+python - "$TMP/dn_menu_del.json" "$MENU_ID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; mid=int(sys.argv[2])
+assert not any(x["id"]==mid for x in d), "移除后菜单不应再含该项"
+print("menu after remove:", len(d))
+PY
+CODE_DN_HY_BAD="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/dining/hygiene" -H "$AUTH" -H "Content-Type: application/json" -d '{"area":"后厨","result":"fail"}')"
+echo "fail hygiene without issue => http $CODE_DN_HY_BAD (expect 400)"
+test "$CODE_DN_HY_BAD" = "400"
+curl -sf -X POST "$BASE/api/v1/dining/hygiene" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-dining-hy-$SUFFIX" -d "{\"area\":\"后厨\",\"checked_on\":\"$TODAY\",\"result\":\"fail\",\"issue\":\"操作台油污-$SUFFIX\"}" >"$TMP/dn_hy.json"
+HY_ID="$(jget "$TMP/dn_hy.json" 'd["data"]["id"]')"
+python - "$TMP/dn_hy.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("hygiene:", d["area"], d["result"], "rectified", d["rectified"])
+assert d["result"]=="fail" and d["rectified"] is False
+PY
+curl -sf -X POST "$BASE/api/v1/dining/hygiene/$HY_ID/rectify" -H "$AUTH" >"$TMP/dn_hy_rect.json"
+python - "$TMP/dn_hy_rect.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("hygiene rectified:", d["rectified"], "at", bool(d.get("rectified_at")))
+assert d["rectified"] is True and d.get("rectified_at")
+PY
+CODE_DN_HY_AGAIN="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/dining/hygiene/$HY_ID/rectify" -H "$AUTH")"
+echo "rectify again => http $CODE_DN_HY_AGAIN (expect 409)"
+test "$CODE_DN_HY_AGAIN" = "409"
+curl -sf -X POST "$BASE/api/v1/dining/purchases" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-dining-pu-$SUFFIX" -d "{\"item_name\":\"食用油-$SUFFIX\",\"qty\":2.5,\"unit\":\"L\",\"unit_price\":12.33,\"supplier\":\"本地粮油\",\"purchased_on\":\"$TODAY\"}" >"$TMP/dn_pu.json"
+python - "$TMP/dn_pu.json" "$SUFFIX" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; sfx=sys.argv[2]
+print("purchase:", d["item_name"], d["qty"], d["unit"], "amount", d["amount"])
+assert d["item_name"]=="食用油-"+sfx and d["unit"]=="L" and abs(d["amount"]-30.83)<1e-9
+PY
+curl -sf -X POST "$BASE/api/v1/dining/reservations" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-dining-res-$SUFFIX" -d "{\"customer_name\":\"王先生-$SUFFIX\",\"phone\":\"7000-0000\",\"party_size\":4,\"res_date\":\"$TOMORROW\",\"res_time\":\"18:30\",\"table_no\":\"A3\",\"deposit\":50}" >"$TMP/dn_res.json"
+RES_ID="$(jget "$TMP/dn_res.json" 'd["data"]["id"]')"
+python - "$TMP/dn_res.json" "$TOMORROW" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; day=sys.argv[2]
+print("reservation:", d["status"], d["customer_name"], d["res_date"], d["res_time"], "pax", d["party_size"])
+assert d["status"]=="booked" and d["res_date"]==day and d["res_time"]=="18:30" and d["party_size"]==4
+PY
+curl -sf -X POST "$BASE/api/v1/dining/reservations/$RES_ID/status" -H "$AUTH" -H "Content-Type: application/json" -d '{"status":"confirmed"}' >"$TMP/dn_res_c.json"
+test "$(jget "$TMP/dn_res_c.json" 'd["data"]["status"]')" = "confirmed"
+curl -sf -X POST "$BASE/api/v1/dining/reservations/$RES_ID/status" -H "$AUTH" -H "Content-Type: application/json" -d '{"status":"served"}' >"$TMP/dn_res_s.json"
+test "$(jget "$TMP/dn_res_s.json" 'd["data"]["status"]')" = "served"
+CODE_DN_RES_TERM="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/dining/reservations/$RES_ID/status" -H "$AUTH" -H "Content-Type: application/json" -d '{"status":"cancelled"}')"
+echo "served reservation cancel => http $CODE_DN_RES_TERM (expect 409)"
+test "$CODE_DN_RES_TERM" = "409"
+CODE_DN_RES_TIME="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/dining/reservations" -H "$AUTH" -H "Content-Type: application/json" -d "{\"customer_name\":\"时间非法\",\"party_size\":2,\"res_date\":\"$TOMORROW\",\"res_time\":\"25:00\"}")"
+echo "invalid reservation time => http $CODE_DN_RES_TIME (expect 400)"
+test "$CODE_DN_RES_TIME" = "400"
+curl -sf "$BASE/api/v1/dining/reservations?date=$TOMORROW&status=served" -H "$AUTH" >"$TMP/dn_res_list.json"
+python - "$TMP/dn_res_list.json" "$RES_ID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; rid=int(sys.argv[2])
+print("served reservations tomorrow:", len(d))
+assert any(x["id"]==rid for x in d)
+PY
+curl -sf "$BASE/api/v1/dining/stats" -H "$AUTH" >"$TMP/dn_stats.json"
+python - "$TMP/dn_stats.json" "$TOMORROW" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; day=sys.argv[2]
+print("dining stats:", "dishes", d["dish_count"], "avg_cost_rate", d["avg_cost_rate"], "hygiene", d["hygiene_pass"], "/", d["hygiene_total"], "open", d["hygiene_open_issues"], "purchase_month", d["purchase_amount_month"], "reservations", d["reservation_total"])
+assert d["dish_count"]>=1 and d["avg_cost_rate"] is not None
+assert d["hygiene_total"]>=2 and d["hygiene_pass"]>=1
+assert d["purchase_count_month"]>=1 and d["purchase_amount_month"]>0
+assert d["reservation_total"]>=1 and d["reservation_active"]>=0
+PY
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"processor\",\"password\":\"$PASSWORD\"}" >"$TMP/login_proc.json"
+TOKEN_PROC="$(jget "$TMP/login_proc.json" 'd["data"]["token"]')"
+CODE_DN_PROC="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/dining/stats" -H "Authorization: Bearer $TOKEN_PROC")"
+echo "processor dining stats => http $CODE_DN_PROC (expect 200)"
+test "$CODE_DN_PROC" = "200"
+CODE_DN_WORKER="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/dining/dishes" -H "Authorization: Bearer $TOKEN_W")"
+echo "worker dining dishes => http $CODE_DN_WORKER (expect 403)"
+test "$CODE_DN_WORKER" = "403"
+CODE_DN_WORKER_POST="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/dining/dishes" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"name":"越权菜","price":1}')"
+echo "worker dining dish create => http $CODE_DN_WORKER_POST (expect 403)"
+test "$CODE_DN_WORKER_POST" = "403"
+CODE_DN_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/dining/stats" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee dining stats => http $CODE_DN_EMP (expect 403)"
+test "$CODE_DN_EMP" = "403"

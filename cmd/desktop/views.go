@@ -117,6 +117,7 @@ func (a *app) shell() {
 			})
 			ui.SidebarSection("P2 决策支持", nil, func() {
 				ui.SidebarItem("report", nil, "报表驾驶舱")
+				ui.SidebarItem("dining", nil, "餐饮休闲")
 			})
 		}).Label("功能导航").Style(s.Of(s.Width(200), s.Height(s.Fill), s.Shrink(0),
 			s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)))
@@ -151,6 +152,8 @@ func (a *app) shell() {
 						a.trialPage()
 					case "report":
 						a.reportPage()
+					case "dining":
+						a.diningPage()
 					default:
 						a.plotsPage()
 					}

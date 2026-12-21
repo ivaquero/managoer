@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mancha/internal/demand"
+	"mancha/internal/dining"
 	"mancha/internal/inspection"
 	"mancha/internal/inventory"
 	"mancha/internal/people"
@@ -86,6 +87,7 @@ func main() {
 	training.RegisterRoutes(protected, db)
 	people.RegisterRoutes(protected, db)
 	report.RegisterRoutes(protected, db)
+	dining.RegisterRoutes(protected, db)
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	go func() {

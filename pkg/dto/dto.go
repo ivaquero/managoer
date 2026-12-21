@@ -1193,3 +1193,147 @@ func KindLabel(kind string) string {
 	}
 	return "周报"
 }
+
+// ===== M13 餐饮休闲 =====
+
+// DiningDishDTO 是菜品（菜单基础数据），附带毛利与成本率（成本率 = 成本 / 售价）。
+type DiningDishDTO struct {
+	ID            int64     `json:"id"`
+	Name          string    `json:"name"`
+	Category      string    `json:"category"`
+	Price         float64   `json:"price"`
+	Cost          float64   `json:"cost"`
+	Margin        float64   `json:"margin"`
+	CostRate      *float64  `json:"cost_rate"`
+	Note          string    `json:"note"`
+	CreatedByName string    `json:"created_by_name"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// CreateDiningDishRequest 新建菜品；分类与备注可省略（默认「热菜」）。
+type CreateDiningDishRequest struct {
+	Name     string  `json:"name"`
+	Category string  `json:"category,omitempty"`
+	Price    float64 `json:"price"`
+	Cost     float64 `json:"cost"`
+	Note     string  `json:"note,omitempty"`
+}
+
+// DiningMenuEntryDTO 是某日某餐次的一道菜单项；Cost 为引用菜品的成本（自定义菜名为 0）。
+type DiningMenuEntryDTO struct {
+	ID            int64   `json:"id"`
+	MenuDate      string  `json:"menu_date"` // YYYY-MM-DD
+	Meal          string  `json:"meal"`      // breakfast / lunch / dinner
+	DishID        *int64  `json:"dish_id,omitempty"`
+	DishName      string  `json:"dish_name"`
+	Price         float64 `json:"price"`
+	Cost          float64 `json:"cost"`
+	Note          string  `json:"note"`
+	CreatedByName string  `json:"created_by_name"`
+}
+
+// CreateDiningMenuRequest 排入每日菜单；dish_id 与 dish_name 至少填一项，price=0 时沿用菜品售价。
+type CreateDiningMenuRequest struct {
+	MenuDate string  `json:"menu_date,omitempty"` // 默认今天
+	Meal     string  `json:"meal"`                // breakfast / lunch / dinner
+	DishID   *int64  `json:"dish_id,omitempty"`
+	DishName string  `json:"dish_name,omitempty"`
+	Price    float64 `json:"price,omitempty"`
+	Note     string  `json:"note,omitempty"`
+}
+
+// DiningHygieneDTO 是餐饮卫生检查单；不合格需登记问题说明，整改后 rectified=true。
+type DiningHygieneDTO struct {
+	ID            int64      `json:"id"`
+	Area          string     `json:"area"`
+	CheckedOn     string     `json:"checked_on"` // YYYY-MM-DD
+	Result        string     `json:"result"`     // pass / fail
+	Issue         string     `json:"issue"`
+	Rectified     bool       `json:"rectified"`
+	RectifiedAt   *time.Time `json:"rectified_at,omitempty"`
+	Note          string     `json:"note"`
+	CreatedByName string     `json:"created_by_name"`
+}
+
+// CreateDiningHygieneRequest 登记卫生检查；checked_on 省略时取今天，fail 时必须填写 issue。
+type CreateDiningHygieneRequest struct {
+	Area      string `json:"area"`
+	CheckedOn string `json:"checked_on,omitempty"`
+	Result    string `json:"result"` // pass / fail
+	Issue     string `json:"issue,omitempty"`
+	Note      string `json:"note,omitempty"`
+}
+
+// DiningPurchaseDTO 是餐饮采购记录；Amount = Qty * UnitPrice（两位小数）。
+type DiningPurchaseDTO struct {
+	ID            int64   `json:"id"`
+	ItemName      string  `json:"item_name"`
+	Qty           float64 `json:"qty"`
+	Unit          string  `json:"unit"`
+	UnitPrice     float64 `json:"unit_price"`
+	Amount        float64 `json:"amount"`
+	Supplier      string  `json:"supplier"`
+	PurchasedOn   string  `json:"purchased_on"` // YYYY-MM-DD
+	Note          string  `json:"note"`
+	CreatedByName string  `json:"created_by_name"`
+}
+
+// CreateDiningPurchaseRequest 登记餐饮采购；purchased_on 省略时取今天。
+type CreateDiningPurchaseRequest struct {
+	ItemName    string  `json:"item_name"`
+	Qty         float64 `json:"qty"`
+	Unit        string  `json:"unit,omitempty"`
+	UnitPrice   float64 `json:"unit_price"`
+	Supplier    string  `json:"supplier,omitempty"`
+	PurchasedOn string  `json:"purchased_on,omitempty"`
+	Note        string  `json:"note,omitempty"`
+}
+
+// DiningReservationDTO 是餐饮预订；状态 booked → confirmed → served，或 booked/confirmed → cancelled。
+type DiningReservationDTO struct {
+	ID            int64     `json:"id"`
+	CustomerName  string    `json:"customer_name"`
+	Phone         string    `json:"phone"`
+	PartySize     int       `json:"party_size"`
+	ResDate       string    `json:"res_date"` // YYYY-MM-DD
+	ResTime       string    `json:"res_time"` // HH:MM，可空
+	TableNo       string    `json:"table_no"`
+	Status        string    `json:"status"` // booked / confirmed / served / cancelled
+	Deposit       float64   `json:"deposit"`
+	Note          string    `json:"note"`
+	CreatedByName string    `json:"created_by_name"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// CreateDiningReservationRequest 新建预订；res_date 省略时取今天，res_time 需为 HH:MM。
+type CreateDiningReservationRequest struct {
+	CustomerName string  `json:"customer_name"`
+	Phone        string  `json:"phone,omitempty"`
+	PartySize    int     `json:"party_size"`
+	ResDate      string  `json:"res_date,omitempty"`
+	ResTime      string  `json:"res_time,omitempty"`
+	TableNo      string  `json:"table_no,omitempty"`
+	Deposit      float64 `json:"deposit,omitempty"`
+	Note         string  `json:"note,omitempty"`
+}
+
+// DiningReservationStatusRequest 推进预订状态（confirmed / served / cancelled）。
+type DiningReservationStatusRequest struct {
+	Status string `json:"status"`
+}
+
+// DiningStats 是餐饮休闲汇总：菜品成本率、卫生合格率与未整改问题、本月采购金额、预订情况。
+type DiningStats struct {
+	DishCount              int      `json:"dish_count"`
+	AvgCostRate            *float64 `json:"avg_cost_rate"`
+	HygieneTotal           int      `json:"hygiene_total"`
+	HygienePass            int      `json:"hygiene_pass"`
+	HygienePassRate        *float64 `json:"hygiene_pass_rate"`
+	HygieneOpenIssues      int      `json:"hygiene_open_issues"`
+	PurchaseCountMonth     int      `json:"purchase_count_month"`
+	PurchaseAmountMonth    float64  `json:"purchase_amount_month"`
+	ReservationTotal       int      `json:"reservation_total"`
+	ReservationActive      int      `json:"reservation_active"`
+	ReservationUpcoming    int      `json:"reservation_upcoming"`
+	ReservationUpcomingPax int      `json:"reservation_upcoming_pax"`
+}

@@ -742,6 +742,108 @@ func (c apiClient) ReportExport(kind, period string) (string, []byte, error) {
 	return name, raw, nil
 }
 
+// ===== M13 餐饮休闲 =====
+
+func (c apiClient) DiningDishes() ([]dto.DiningDishDTO, error) {
+	var out []dto.DiningDishDTO
+	err := c.do(http.MethodGet, "/api/v1/dining/dishes", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateDiningDish(req dto.CreateDiningDishRequest, idemKey string) (dto.DiningDishDTO, error) {
+	var out dto.DiningDishDTO
+	err := c.do(http.MethodPost, "/api/v1/dining/dishes", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) DiningMenu(date string) ([]dto.DiningMenuEntryDTO, error) {
+	var out []dto.DiningMenuEntryDTO
+	path := "/api/v1/dining/menu"
+	if date != "" {
+		path += "?date=" + url.QueryEscape(date)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) AddDiningMenu(req dto.CreateDiningMenuRequest, idemKey string) (dto.DiningMenuEntryDTO, error) {
+	var out dto.DiningMenuEntryDTO
+	err := c.do(http.MethodPost, "/api/v1/dining/menu", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) RemoveDiningMenu(id int64) ([]dto.DiningMenuEntryDTO, error) {
+	var out []dto.DiningMenuEntryDTO
+	err := c.do(http.MethodDelete, "/api/v1/dining/menu/"+strconv.FormatInt(id, 10), nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) DiningHygiene() ([]dto.DiningHygieneDTO, error) {
+	var out []dto.DiningHygieneDTO
+	err := c.do(http.MethodGet, "/api/v1/dining/hygiene", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateDiningHygiene(req dto.CreateDiningHygieneRequest, idemKey string) (dto.DiningHygieneDTO, error) {
+	var out dto.DiningHygieneDTO
+	err := c.do(http.MethodPost, "/api/v1/dining/hygiene", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) RectifyDiningHygiene(id int64) (dto.DiningHygieneDTO, error) {
+	var out dto.DiningHygieneDTO
+	err := c.do(http.MethodPost, "/api/v1/dining/hygiene/"+strconv.FormatInt(id, 10)+"/rectify", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) DiningPurchases() ([]dto.DiningPurchaseDTO, error) {
+	var out []dto.DiningPurchaseDTO
+	err := c.do(http.MethodGet, "/api/v1/dining/purchases", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateDiningPurchase(req dto.CreateDiningPurchaseRequest, idemKey string) (dto.DiningPurchaseDTO, error) {
+	var out dto.DiningPurchaseDTO
+	err := c.do(http.MethodPost, "/api/v1/dining/purchases", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) DiningReservations(date, status string) ([]dto.DiningReservationDTO, error) {
+	var out []dto.DiningReservationDTO
+	q := url.Values{}
+	if date != "" {
+		q.Set("date", date)
+	}
+	if status != "" {
+		q.Set("status", status)
+	}
+	path := "/api/v1/dining/reservations"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateDiningReservation(req dto.CreateDiningReservationRequest, idemKey string) (dto.DiningReservationDTO, error) {
+	var out dto.DiningReservationDTO
+	err := c.do(http.MethodPost, "/api/v1/dining/reservations", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) SetDiningReservationStatus(id int64, status string) (dto.DiningReservationDTO, error) {
+	var out dto.DiningReservationDTO
+	err := c.do(http.MethodPost, "/api/v1/dining/reservations/"+strconv.FormatInt(id, 10)+"/status",
+		dto.DiningReservationStatusRequest{Status: status}, &out, "")
+	return out, err
+}
+
+func (c apiClient) DiningStats() (dto.DiningStats, error) {
+	var out dto.DiningStats
+	err := c.do(http.MethodGet, "/api/v1/dining/stats", nil, &out, "")
+	return out, err
+}
+
 // streamEvents 建立 SSE 长连接，断线后自动重连，直到 ctx 取消。
 // onStatus / onEvent 在读取 goroutine 中回调，调用方需自行切回 UI 主线程。
 func (c apiClient) streamEvents(ctx context.Context, topics string, onStatus func(bool), onEvent func(sse.Event)) {

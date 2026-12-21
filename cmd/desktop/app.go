@@ -106,6 +106,14 @@ type app struct {
 	reportMonth      *ui.Signal[string]
 	reportExportPath *ui.Signal[string]
 
+	// M13 餐饮休闲
+	diningDishes       *ui.Signal[[]dto.DiningDishDTO]
+	diningMenu         *ui.Signal[[]dto.DiningMenuEntryDTO]
+	diningHygiene      *ui.Signal[[]dto.DiningHygieneDTO]
+	diningPurchases    *ui.Signal[[]dto.DiningPurchaseDTO]
+	diningReservations *ui.Signal[[]dto.DiningReservationDTO]
+	diningStats        *ui.Signal[*dto.DiningStats]
+
 	// 登录表单
 	loginUser  *ui.Signal[string]
 	loginPass  *ui.Signal[string]
@@ -207,6 +215,34 @@ type app struct {
 	piWarning  *ui.Signal[string]
 	piGoal     *ui.Signal[string]
 	piEnd      *ui.Signal[string]
+
+	// M13 表单
+	ddName     *ui.Signal[string]
+	ddCategory *ui.Signal[string]
+	ddPrice    *ui.Signal[string]
+	ddCost     *ui.Signal[string]
+	dmDate     *ui.Signal[string]
+	dmMeal     *ui.Signal[string]
+	dmDish     *ui.Signal[string]
+	dmName     *ui.Signal[string]
+	dmPrice    *ui.Signal[string]
+	dhArea     *ui.Signal[string]
+	dhDate     *ui.Signal[string]
+	dhResult   *ui.Signal[string]
+	dhIssue    *ui.Signal[string]
+	dpItem     *ui.Signal[string]
+	dpQty      *ui.Signal[string]
+	dpUnit     *ui.Signal[string]
+	dpPrice    *ui.Signal[string]
+	dpSupplier *ui.Signal[string]
+	dpDate     *ui.Signal[string]
+	drName     *ui.Signal[string]
+	drPhone    *ui.Signal[string]
+	drDate     *ui.Signal[string]
+	drTime     *ui.Signal[string]
+	drParty    *ui.Signal[string]
+	drTable    *ui.Signal[string]
+	drDeposit  *ui.Signal[string]
 
 	// 任务表单
 	tfPlan     *ui.Signal[string]
@@ -332,6 +368,13 @@ func newApp(baseURL string, offline bool) *app {
 		reportMonth:      ui.NewSignal(now.Format("2006-01")),
 		reportExportPath: ui.NewSignal(""),
 
+		diningDishes:       ui.NewSignalFunc([]dto.DiningDishDTO(nil), nil),
+		diningMenu:         ui.NewSignalFunc([]dto.DiningMenuEntryDTO(nil), nil),
+		diningHygiene:      ui.NewSignalFunc([]dto.DiningHygieneDTO(nil), nil),
+		diningPurchases:    ui.NewSignalFunc([]dto.DiningPurchaseDTO(nil), nil),
+		diningReservations: ui.NewSignalFunc([]dto.DiningReservationDTO(nil), nil),
+		diningStats:        ui.NewSignal[*dto.DiningStats](nil),
+
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
 		loginError: ui.NewSignal(""),
@@ -424,6 +467,33 @@ func newApp(baseURL string, offline bool) *app {
 		piWarning:  ui.NewSignal(""),
 		piGoal:     ui.NewSignal(""),
 		piEnd:      ui.NewSignal(now.AddDate(0, 0, 14).Format("2006-01-02")),
+
+		ddName:     ui.NewSignal(""),
+		ddCategory: ui.NewSignal("热菜"),
+		ddPrice:    ui.NewSignal(""),
+		ddCost:     ui.NewSignal(""),
+		dmDate:     ui.NewSignal(now.Format("2006-01-02")),
+		dmMeal:     ui.NewSignal("lunch"),
+		dmDish:     ui.NewSignal(""),
+		dmName:     ui.NewSignal(""),
+		dmPrice:    ui.NewSignal(""),
+		dhArea:     ui.NewSignal("后厨"),
+		dhDate:     ui.NewSignal(now.Format("2006-01-02")),
+		dhResult:   ui.NewSignal("pass"),
+		dhIssue:    ui.NewSignal(""),
+		dpItem:     ui.NewSignal(""),
+		dpQty:      ui.NewSignal(""),
+		dpUnit:     ui.NewSignal("kg"),
+		dpPrice:    ui.NewSignal(""),
+		dpSupplier: ui.NewSignal(""),
+		dpDate:     ui.NewSignal(now.Format("2006-01-02")),
+		drName:     ui.NewSignal(""),
+		drPhone:    ui.NewSignal(""),
+		drDate:     ui.NewSignal(now.Format("2006-01-02")),
+		drTime:     ui.NewSignal(""),
+		drParty:    ui.NewSignal("2"),
+		drTable:    ui.NewSignal(""),
+		drDeposit:  ui.NewSignal(""),
 
 		tfPlan:     ui.NewSignal(""),
 		tfTitle:    ui.NewSignal(""),
@@ -620,6 +690,32 @@ func (a *app) logout() {
 	a.reportWeek.Set(a.week.Peek())
 	a.reportMonth.Set(time.Now().Format("2006-01"))
 	a.reportExportPath.Set("")
+	a.diningDishes.Set(nil)
+	a.diningMenu.Set(nil)
+	a.diningHygiene.Set(nil)
+	a.diningPurchases.Set(nil)
+	a.diningReservations.Set(nil)
+	a.diningStats.Set(nil)
+	a.ddName.Set("")
+	a.ddPrice.Set("")
+	a.ddCost.Set("")
+	a.dmDish.Set("")
+	a.dmName.Set("")
+	a.dmPrice.Set("")
+	a.dhIssue.Set("")
+	a.dpItem.Set("")
+	a.dpQty.Set("")
+	a.dpPrice.Set("")
+	a.dpSupplier.Set("")
+	a.drName.Set("")
+	a.drPhone.Set("")
+	a.drTime.Set("")
+	a.drTable.Set("")
+	a.drDeposit.Set("")
+	a.dmDate.Set(time.Now().Format("2006-01-02"))
+	a.dhDate.Set(time.Now().Format("2006-01-02"))
+	a.dpDate.Set(time.Now().Format("2006-01-02"))
+	a.drDate.Set(time.Now().Format("2006-01-02"))
 	a.notice.Set("")
 	a.page.Set("demands")
 }
@@ -690,6 +786,7 @@ func (a *app) reloadAsync() {
 	canTraining := a.can("training:view")
 	canPeople := a.can("people:view")
 	canReport := a.can("report:view")
+	canDining := a.can("dining:view")
 	cl := a.client
 	go func() {
 		var (
@@ -776,6 +873,12 @@ func (a *app) reloadAsync() {
 		var reportWeekly dto.ReportDTO
 		var reportMonthly dto.ReportDTO
 		var reportSnapshots []dto.ReportSnapshotDTO
+		var diningDishes []dto.DiningDishDTO
+		var diningMenu []dto.DiningMenuEntryDTO
+		var diningHygiene []dto.DiningHygieneDTO
+		var diningPurchases []dto.DiningPurchaseDTO
+		var diningReservations []dto.DiningReservationDTO
+		var diningStats dto.DiningStats
 		if canInventory {
 			if invBatches, err = cl.InventoryBatches(""); err != nil {
 				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
@@ -867,6 +970,33 @@ func (a *app) reloadAsync() {
 			}
 			if reportSnapshots, err = cl.ReportSnapshots("", 20); err != nil {
 				c.Post(func() { a.setNotice("加载报表快照失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canDining {
+			today := time.Now().Format("2006-01-02")
+			if diningDishes, err = cl.DiningDishes(); err != nil {
+				c.Post(func() { a.setNotice("加载菜品失败："+err.Error(), true) })
+				return
+			}
+			if diningMenu, err = cl.DiningMenu(today); err != nil {
+				c.Post(func() { a.setNotice("加载当日菜单失败："+err.Error(), true) })
+				return
+			}
+			if diningHygiene, err = cl.DiningHygiene(); err != nil {
+				c.Post(func() { a.setNotice("加载卫生检查失败："+err.Error(), true) })
+				return
+			}
+			if diningPurchases, err = cl.DiningPurchases(); err != nil {
+				c.Post(func() { a.setNotice("加载餐饮采购失败："+err.Error(), true) })
+				return
+			}
+			if diningReservations, err = cl.DiningReservations("", ""); err != nil {
+				c.Post(func() { a.setNotice("加载预订失败："+err.Error(), true) })
+				return
+			}
+			if diningStats, err = cl.DiningStats(); err != nil {
+				c.Post(func() { a.setNotice("加载餐饮汇总失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -970,6 +1100,25 @@ func (a *app) reloadAsync() {
 				a.reportWeekly.Set(nil)
 				a.reportMonthly.Set(nil)
 				a.reportSnapshots.Set(nil)
+			}
+			if canDining {
+				a.diningDishes.Set(diningDishes)
+				a.diningMenu.Set(diningMenu)
+				a.diningHygiene.Set(diningHygiene)
+				a.diningPurchases.Set(diningPurchases)
+				a.diningReservations.Set(diningReservations)
+				ds := diningStats
+				a.diningStats.Set(&ds)
+				if a.dmDish.Peek() == "" && len(diningDishes) > 0 {
+					a.dmDish.Set(strconv.FormatInt(diningDishes[0].ID, 10))
+				}
+			} else {
+				a.diningDishes.Set(nil)
+				a.diningMenu.Set(nil)
+				a.diningHygiene.Set(nil)
+				a.diningPurchases.Set(nil)
+				a.diningReservations.Set(nil)
+				a.diningStats.Set(nil)
 			}
 			if a.soCustomer.Peek() == "" && len(salesCustomers) > 0 {
 				a.soCustomer.Set(strconv.FormatInt(salesCustomers[0].ID, 10))
