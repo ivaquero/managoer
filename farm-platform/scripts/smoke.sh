@@ -325,9 +325,9 @@ CODE_WINSP="$(curl -s -o "$TMP/ins_w.json" -w '%{http_code}' -X POST "$BASE/api/
 echo "worker create inspection => http $CODE_WINSP (expect 403)"
 
 say "M4 rectification: item-level 409 / photos carried / worker rectify / inspector review / auto close"
-python - "$TMP/ins_fail.json" "$UPURL" <<'PY'
+python - "$TMP/ins_fail.json" "${UPURL#/}" <<'PY'
 import json,sys
-json.dump({"check_type":"daily","title":"冒烟检查（发现异常）","plot_id":1,"target_user_id":3,"note":"smoke-m4","photos":[sys.argv[2]],
+json.dump({"check_type":"daily","title":"冒烟检查（发现异常）","plot_id":1,"target_user_id":3,"note":"smoke-m4","photos":["/"+sys.argv[2]],
  "items":[{"name":"环境与设施卫生","result":"pass"},{"name":"病虫害情况","result":"fail","remark":"叶片发现蚜虫，部分叶面发黄"}]},
  open(sys.argv[1],"w",encoding="utf-8"), ensure_ascii=False)
 PY
@@ -397,3 +397,95 @@ assert d["rect_total"]==d["rect_open"]+d["rect_closed"]
 assert 0<=d["rect_on_time_rate"]<=1
 print("warnings:", d["warnings"])
 PY
+
+say "M5 performance breakdown: by user / plot / variety + P1 placeholders"
+curl -sf "$BASE/api/v1/dashboard/breakdown?week=$WEEK" -H "$AUTH" > "$TMP/bd.json"
+python - "$TMP/bd.json" "$TMP/dash_m4.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+s=json.load(open(sys.argv[2]))["data"]
+print("breakdown: user=%d plot=%d variety=%d" % (len(d["by_user"]), len(d["by_plot"]), len(d["by_variety"])))
+assert d["week"] and len(d["by_user"])>0 and len(d["by_plot"])>0 and len(d["by_variety"])>0
+for label in ("by_user","by_plot","by_variety"):
+    for r in d[label]:
+        assert 0<=r["task_on_time_rate"]<=1 and 0<=r["exec_record_rate"]<=1
+        assert 0<=r["rect_on_time_rate"]<=1 and r["exec_kg"]>=0
+        assert r["tasks_done"]<=r["tasks_total"]
+for r in d["by_variety"]:
+    assert r["demand_kg"] is not None and r["supply_kg"] is not None
+print("user sample:", [(r["dim_name"], r["tasks_total"], r["tasks_done"], r["exec_kg"], r["rect_total"]) for r in d["by_user"][:4]])
+print("variety sample:", [(r["dim_name"], r["demand_kg"], r["supply_kg"], r["supply_status"]) for r in d["by_variety"][:4]])
+assert d["loss_rate"] is None and d["quality_pass_rate"] is None and d["trial_success_rate"] is None
+rect_total=sum(r["rect_total"] for r in d["by_user"])
+print("rect total from breakdown:", rect_total, "dashboard:", s["rect_total"])
+assert rect_total==s["rect_total"]
+PY
+CODE_EMPBD="$(curl -s -o "$TMP/empbd.json" -w '%{http_code}' "$BASE/api/v1/dashboard/breakdown?week=$WEEK" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee breakdown => http $CODE_EMPBD (expect 403) body=$(cat "$TMP/empbd.json")"
+
+say "P0 close loop: week review -> actual harvest writeback -> M2 supply recalc -> week closed"
+RWEEK="$(date -d '+49 day' +%G-W%V)"
+echo "review week=$RWEEK"
+# 清理历史残留（草稿/已发布均可重建）
+RSTATE="$(curl -sf "$BASE/api/v1/plans?week=$RWEEK" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(d["status"], d["version"])')"
+RSTATUS="${RSTATE% *}"
+RVER="${RSTATE##* }"
+if [ "$RSTATUS" = "closed" ]; then
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$RWEEK/reopen" -H "$AUTH" -H "Content-Type: application/json" -d "{\"version\":$RVER}" > /dev/null
+  RVER=$((RVER+1))
+fi
+if [ "$RSTATUS" = "published" ] || [ "$RSTATUS" = "closed" ]; then
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$RWEEK/unpublish" -H "$AUTH" -H "Content-Type: application/json" -d "{\"version\":$RVER}" > /dev/null
+  RVER=$((RVER+1))
+fi
+for RID in $(curl -sf "$BASE/api/v1/plans?week=$RWEEK" -H "$AUTH" | python -c 'import json,sys; print(" ".join(str(r["id"]) for r in json.load(sys.stdin)["data"]["rows"]))'); do
+  curl -sf -X DELETE "$BASE/api/v1/plans/$RID" -H "$AUTH" > /dev/null
+done
+RMON="$(python -c 'import datetime,sys; w=sys.argv[1]; y,wn=map(int,w.split("-W")); print((datetime.date(y,1,4)-datetime.timedelta(days=datetime.date(y,1,4).weekday())+datetime.timedelta(weeks=wn-1)).isoformat())' "$RWEEK")"
+RSUN="$(python -c 'import datetime,sys; d=datetime.date.fromisoformat(sys.argv[1]); print((d+datetime.timedelta(days=6)).isoformat())' "$RMON")"
+RHS="$(python -c 'import datetime,sys; d=datetime.date.fromisoformat(sys.argv[1]); print((d+datetime.timedelta(days=5)).isoformat())' "$RMON")"
+RBODY="$(python - "$RWEEK" "$RMON" "$RSUN" "$RHS" <<'PY'
+import json,sys
+week,mon,sun,hs=sys.argv[1:5]
+print(json.dumps({"week":week,"plot_id":1,"variety_id":3,"area_mu":1.0,
+  "sow_date":mon,"transplant_date":mon,"harvest_start":hs,"harvest_end":sun,
+  "owner_user_id":3,"expected_harvest_kg":40,"destination":"销售/配送"}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/plans" -H "$AUTH" -H "Content-Type: application/json" -d "$RBODY" > "$TMP/rev_row.json"
+RPID="$(jget "$TMP/rev_row.json" 'd["data"]["id"]')"
+RPVER="$(curl -sf "$BASE/api/v1/plans?week=$RWEEK" -H "$AUTH" | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])')"
+curl -sf -X POST "$BASE/api/v1/plan-weeks/$RWEEK/publish" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-review-pub-$(date +%s)" -d "{\"version\":$RPVER}" > "$TMP/rev_pub.json"
+curl -sf "$BASE/api/v1/plan-weeks/$RWEEK/review" -H "$AUTH" > "$TMP/rev_draft.json"
+python - "$TMP/rev_draft.json" "$RPID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; pid=int(sys.argv[2])
+print("review draft:", d["week"], d["week_status"], "harvests", len(d["harvests"]))
+assert d["week_status"]=="published" and not d["reviewed"]
+assert any(h["plan_id"]==pid and h["suggested_kg"]==40 for h in d["harvests"])
+PY
+RDVER="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["version"])' "$TMP/rev_draft.json")"
+curl -sf -X POST "$BASE/api/v1/plan-weeks/$RWEEK/review" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-review-submit-$(date +%s)" -d "{\"version\":$RDVER,\"decisions\":\"smoke 闭环复盘\",\"harvest_confirms\":[{\"plan_id\":$RPID,\"kg\":55}]}" > "$TMP/rev_done.json"
+python - "$TMP/rev_done.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("review submit:", d["status"], "v", d["version"], "confirmed", d["confirmed_rows"])
+assert d["status"]=="closed" and d["confirmed_rows"]==1
+PY
+curl -sf "$BASE/api/v1/plans?week=$RWEEK" -H "$AUTH" > "$TMP/rev_after.json"
+python - "$TMP/rev_after.json" "$RPID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; pid=int(sys.argv[2])
+print("week after review:", d["status"], "v", d["version"])
+assert d["status"]=="closed"
+row=[r for r in d["rows"] if r["id"]==pid][0]
+print("writeback actual:", row.get("actual_harvest_kg"))
+assert row.get("actual_harvest_kg")==55
+PY
+RCVER="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["version"])' "$TMP/rev_done.json")"
+CODE_REVDUP="$(curl -s -o "$TMP/rev_dup.json" -w '%{http_code}' -X POST "$BASE/api/v1/plan-weeks/$RWEEK/review" -H "$AUTH" -H "Content-Type: application/json" -d "{\"version\":$RCVER}")"
+echo "resubmit closed week => http $CODE_REVDUP (expect 409)"
+test "$CODE_REVDUP" = "409"
+CODE_REVEMP="$(curl -s -o "$TMP/rev_emp.json" -w '%{http_code}' "$BASE/api/v1/plan-weeks/$RWEEK/review" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee review draft => http $CODE_REVEMP (expect 403)"
+test "$CODE_REVEMP" = "403"

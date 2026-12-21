@@ -257,7 +257,8 @@ func countOverdue(tasks []dto.TaskDTO) int {
 // ---------- 绩效看板 ----------
 
 func (a *app) dashboardPage() {
-	ui.Column().Style(pageColumn).Children(func() {
+	ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(18), s.Gap(14))).Children(func() {
 		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 			ui.Text("绩效看板").Style(textTitle)
 			ui.Text(func() string { return a.week.Get() + " · 只读业务数据实时汇总" }).Style(textMuted)
@@ -352,6 +353,29 @@ func (a *app) dashboardPage() {
 			kpiCard("试种成功率", func() string { return "—" }, func() string { return "依赖 M11 试种评估（P1 接入）" }, func() s.Attr { return s.TextColor(s.Palette.TextMuted) })
 		})
 
+		// M5 绩效明细：按人/地块/品种下钻，只读业务数据。
+		card(s.Grow(1), s.MinHeight(140)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text("绩效明细 · 按责任人").Style(textH2)
+				ui.Text("任务/执行/整改口径与看板一致").Style(textMuted)
+			})
+			perfTable(a.perfByUser, false)
+		})
+		card(s.Grow(1), s.MinHeight(140)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text("绩效明细 · 按地块").Style(textH2)
+				ui.Text("仅统计归属到计划行的任务").Style(textMuted)
+			})
+			perfTable(a.perfByPlot, false)
+		})
+		card(s.Grow(1), s.MinHeight(140)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text("绩效明细 · 按品种").Style(textH2)
+				ui.Text("含本周供需口径；无需求不计入达成率").Style(textMuted)
+			})
+			perfTable(a.perfByVariety, true)
+		})
+
 		card(s.Grow(1), s.MinHeight(140)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text("预警与待办").Style(textH2)
@@ -379,9 +403,88 @@ func (a *app) dashboardPage() {
 					})
 				}
 			})
-			ui.Text("口径说明：绩效不手工填数。供应达成率 = 可供应量（计划可采收 + 安全库存）≥ 周需求的第一梯队有需求品种数 / 同口径品种总数（无需求品种不计入分母）；断档按品种计数；已发布周读发布快照，草稿周读 M1 实时汇总；计划可采收按实际采收优先——已回写实际采收量的计划行取实际值合计，未回写的取预计可采收量；任务指标统计当前全部任务（含跨周任务），执行记录完成率 = 已完成任务中带执行记录的比例，按时完成率 = 完成日期不晚于截止日期的已完成任务占比；整改指标统计全部未删除整改单，按期销项率 = 已销项且复查日期不晚于整改期限的整改单 / 已销项整改单（待整改、待复查不计入分母），逾期未销项 = 未销项且期限已过。").Style(textMuted)
+			ui.Text("口径说明：绩效不手工填数。供应达成率 = 可供应量（计划可采收 + 安全库存）≥ 周需求的第一梯队有需求品种数 / 同口径品种总数（无需求品种不计入分母）；断档按品种计数；已发布周读发布快照，草稿周读 M1 实时汇总；计划可采收按实际采收优先——已回写实际采收量的计划行取实际值合计，未回写的取预计可采收量；任务指标统计当前全部任务（含跨周任务），执行记录完成率 = 已完成任务中带执行记录的比例，按时完成率 = 完成日期不晚于截止日期的已完成任务占比；整改指标统计全部未删除整改单，按期销项率 = 已销项且复查日期不晚于整改期限的整改单 / 已销项整改单（待整改、待复查不计入分母），逾期未销项 = 未销项且期限已过。按责任人/地块/品种明细中，地块与品种维度仅统计归属到计划行的任务；品种维度附带本周供需口径，损耗率/质量合格率/试种成功率依赖 M6/M8/M11（P1 接入）。").Style(textMuted)
+		})
 		})
 	})
+}
+
+// perfTable 渲染一份 M5 绩效明细表；withSupply=true 时附带品种供需列。
+func perfTable(sig *ui.Signal[[]dto.PerformanceDetail], withSupply bool) {
+	cols := []ui.TableColumn{
+		{Title: "名称", MinWidth: 96},
+		{Title: "任务", Width: 52, Align: s.End},
+		{Title: "完成", Width: 52, Align: s.End},
+		{Title: "逾期", Width: 52, Align: s.End},
+		{Title: "按时率", Width: 60, Align: s.End},
+		{Title: "有记录率", Width: 72, Align: s.End},
+		{Title: "执行kg", Width: 68, Align: s.End},
+		{Title: "整改", Width: 52, Align: s.End},
+		{Title: "销项", Width: 52, Align: s.End},
+		{Title: "按期销项", Width: 72, Align: s.End},
+	}
+	if withSupply {
+		cols = append(cols,
+			ui.TableColumn{Title: "需求kg", Width: 66, Align: s.End},
+			ui.TableColumn{Title: "可供应kg", Width: 76, Align: s.End},
+			ui.TableColumn{Title: "缺口kg", Width: 66, Align: s.End},
+			ui.TableColumn{Title: "状态", Width: 52},
+		)
+	}
+	ui.Table(sig, func(r dto.PerformanceDetail) int64 { return r.DimID }, cols, func(r dto.PerformanceDetail, col int) {
+		switch col {
+		case 0:
+			ui.Text(r.DimName)
+		case 1:
+			ui.Text(strconv.Itoa(r.TasksTotal))
+		case 2:
+			ui.Text(strconv.Itoa(r.TasksDone))
+		case 3:
+			if r.TasksOverdue > 0 {
+				ui.Text(strconv.Itoa(r.TasksOverdue)).Style(s.TextColor(s.Palette.Danger))
+			} else {
+				ui.Text("0").Style(textMuted)
+			}
+		case 4:
+			ui.Text(pctText(r.TaskOnTimeRate))
+		case 5:
+			ui.Text(pctText(r.ExecRecordRate))
+		case 6:
+			ui.Text(kgText(r.ExecKg))
+		case 7:
+			ui.Text(strconv.Itoa(r.RectTotal))
+		case 8:
+			ui.Text(strconv.Itoa(r.RectClosed))
+		case 9:
+			if r.RectClosed == 0 {
+				ui.Text("—").Style(textMuted)
+			} else {
+				ui.Text(pctText(r.RectOnTimeRate))
+			}
+		case 10, 11, 12:
+			v := 0.0
+			if col == 10 && r.DemandKg != nil {
+				v = *r.DemandKg
+			} else if col == 11 && r.SupplyKg != nil {
+				v = *r.SupplyKg
+			} else if col == 12 && r.ShortageKg != nil {
+				v = *r.ShortageKg
+			}
+			if col == 12 && v <= 0 {
+				ui.Text("0").Style(textMuted)
+			} else {
+				ui.Text(kgText(v))
+			}
+		case 13:
+			col := s.Palette.Success
+			if r.SupplyStatus == "shortage" {
+				col = s.Palette.Danger
+			} else if r.SupplyStatus == "risk" {
+				col = s.Palette.Warning
+			}
+			ui.Text(planStatusText(r.SupplyStatus)).Style(s.TextColor(col))
+		}
+	}).Style(s.Height(196))
 }
 
 func (a *app) leafRate() float64 {

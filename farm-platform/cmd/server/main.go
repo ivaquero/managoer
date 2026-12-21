@@ -64,6 +64,7 @@ func main() {
 	ph.RegisterRoutes(api, protected)
 	demand.RegisterRoutes(protected, db, hub)
 	plan.RegisterRoutes(protected, db, hub)
+	plan.RegisterReviewRoutes(protected, db, hub)
 	task.RegisterRoutes(protected, db, hub)
 	upload.RegisterRoutes(r, protected, db, cfg.UploadDir)
 	inspection.RegisterRoutes(protected, db, hub)

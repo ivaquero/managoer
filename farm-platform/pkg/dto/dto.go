@@ -475,3 +475,95 @@ type DashboardSummary struct {
 	Warnings         []string  `json:"warnings"`
 	GeneratedAt      time.Time `json:"generated_at"`
 }
+
+// PerformanceDetail 是 M5 绩效明细的一行，按人/地块/品种维度聚合，全部只读业务数据。
+type PerformanceDetail struct {
+	DimID          int64   `json:"dim_id"`
+	DimName        string  `json:"dim_name"`
+	TasksTotal     int     `json:"tasks_total"`
+	TasksDone      int     `json:"tasks_done"`
+	TasksOverdue   int     `json:"tasks_overdue"`
+	TaskOnTimeRate float64 `json:"task_on_time_rate"`
+	ExecRecordRate float64 `json:"exec_record_rate"`
+	ExecKg         float64 `json:"exec_kg"`
+	RectTotal      int     `json:"rect_total"`
+	RectClosed     int     `json:"rect_closed"`
+	RectOnTimeRate float64 `json:"rect_on_time_rate"`
+	// 供应口径仅品种维度填写，其余维度为 nil。
+	DemandKg     *float64 `json:"demand_kg,omitempty"`
+	ExpectedKg   *float64 `json:"expected_kg,omitempty"`
+	SupplyKg     *float64 `json:"supply_kg,omitempty"`
+	ShortageKg   *float64 `json:"shortage_kg,omitempty"`
+	SupplyStatus string   `json:"supply_status,omitempty"`
+}
+
+// PerformanceBreakdown 是 M5 按人/地块/品种的绩效明细，供看板下钻。
+type PerformanceBreakdown struct {
+	Week      string              `json:"week"`
+	ByUser    []PerformanceDetail `json:"by_user"`
+	ByPlot    []PerformanceDetail `json:"by_plot"`
+	ByVariety []PerformanceDetail `json:"by_variety"`
+	// 损耗率/质量合格率/试种成功率依赖 M6/M8/M11（P1），此处保留空值口径。
+	LossRate         *float64  `json:"loss_rate"`
+	QualityPassRate  *float64  `json:"quality_pass_rate"`
+	TrialSuccessRate *float64  `json:"trial_success_rate"`
+	GeneratedAt      time.Time `json:"generated_at"`
+}
+
+// ReviewHarvest 是周复盘汇总中的一条计划行采收确认：实际值优先，管理者可覆盖。
+type ReviewHarvest struct {
+	PlanID       int64    `json:"plan_id"`
+	PlotName     string   `json:"plot_name"`
+	VarietyName  string   `json:"variety_name"`
+	ExpectedKg   float64  `json:"expected_kg"`
+	AutoActualKg *float64 `json:"auto_actual_kg,omitempty"`
+	ConfirmedKg  *float64 `json:"confirmed_kg,omitempty"`
+	SuggestedKg  float64  `json:"suggested_kg"`
+}
+
+// WeekReviewDraft 是周复盘草案：汇总 M1-M5 当周数据，只读实时计算。
+type WeekReviewDraft struct {
+	Week           string          `json:"week"`
+	WeekStatus     string          `json:"week_status"`
+	Version        int             `json:"version"`
+	Reviewed       bool            `json:"reviewed"`
+	ReviewedAt     *time.Time      `json:"reviewed_at,omitempty"`
+	Decisions      string          `json:"decisions"`
+	DemandRef      DemandRef       `json:"demand_ref"`
+	Supply         []SupplyRow     `json:"supply"`
+	Harvests       []ReviewHarvest `json:"harvests"`
+	TasksTotal     int             `json:"tasks_total"`
+	TasksDone      int             `json:"tasks_done"`
+	TasksOverdue   int             `json:"tasks_overdue"`
+	TaskOnTimeRate float64         `json:"task_on_time_rate"`
+	ExecRecordRate float64         `json:"exec_record_rate"`
+	RectTotal      int             `json:"rect_total"`
+	RectClosed     int             `json:"rect_closed"`
+	RectOverdue    int             `json:"rect_overdue"`
+	RectOnTimeRate float64         `json:"rect_on_time_rate"`
+	Warnings       []string        `json:"warnings"`
+	GeneratedAt    time.Time       `json:"generated_at"`
+}
+
+// HarvestConfirm 是周复盘提交时对单条计划行实际采收量的确认/覆盖（kg）。
+type HarvestConfirm struct {
+	PlanID int64   `json:"plan_id"`
+	Kg     float64 `json:"kg"`
+}
+
+// WeekReviewSubmitRequest 是提交周复盘的请求体；version 为周计划乐观锁，harvest_confirms 回写 M2。
+type WeekReviewSubmitRequest struct {
+	Version         int              `json:"version"`
+	Decisions       string           `json:"decisions,omitempty"`
+	HarvestConfirms []HarvestConfirm `json:"harvest_confirms,omitempty"`
+}
+
+// WeekReviewResult 是提交周复盘的返回结果。
+type WeekReviewResult struct {
+	Week          string    `json:"week"`
+	Status        string    `json:"status"`
+	Version       int       `json:"version"`
+	ReviewedAt    time.Time `json:"reviewed_at"`
+	ConfirmedRows int       `json:"confirmed_rows"`
+	Warnings      []string  `json:"warnings"`
+}

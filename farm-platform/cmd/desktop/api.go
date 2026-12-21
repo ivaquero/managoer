@@ -356,6 +356,35 @@ func (c apiClient) Summary(week string) (dto.DashboardSummary, error) {
 	return out, err
 }
 
+// Breakdown 拉取 M5 按人/地块/品种的绩效明细（只读）。
+func (c apiClient) Breakdown(week string) (dto.PerformanceBreakdown, error) {
+	var out dto.PerformanceBreakdown
+	err := c.do(http.MethodGet, "/api/v1/dashboard/breakdown?week="+url.QueryEscape(week), nil, &out, "")
+	return out, err
+}
+
+// ReviewDraft 读取周复盘草案（M1-M5 汇总，只读）。
+func (c apiClient) ReviewDraft(week string) (dto.WeekReviewDraft, error) {
+	var out dto.WeekReviewDraft
+	err := c.do(http.MethodGet, "/api/v1/plan-weeks/"+url.PathEscape(week)+"/review", nil, &out, "")
+	return out, err
+}
+
+// SubmitReview 提交周复盘：确认采收量回写 M2 并关闭周。
+func (c apiClient) SubmitReview(week string, req dto.WeekReviewSubmitRequest, idemKey string) (dto.WeekReviewResult, error) {
+	var out dto.WeekReviewResult
+	err := c.do(http.MethodPost, "/api/v1/plan-weeks/"+url.PathEscape(week)+"/review", req, &out, idemKey)
+	return out, err
+}
+
+// ReopenWeek 撤回复盘：closed → published，以便重新提交复盘。
+func (c apiClient) ReopenWeek(week string, version int) (dto.PlanWeekResult, error) {
+	var out dto.PlanWeekResult
+	err := c.do(http.MethodPost, "/api/v1/plan-weeks/"+url.PathEscape(week)+"/reopen",
+		dto.PlanWeekActionRequest{Version: version}, &out, "")
+	return out, err
+}
+
 // streamEvents 建立 SSE 长连接，断线后自动重连，直到 ctx 取消。
 // onStatus / onEvent 在读取 goroutine 中回调，调用方需自行切回 UI 主线程。
 func (c apiClient) streamEvents(ctx context.Context, topics string, onStatus func(bool), onEvent func(sse.Event)) {

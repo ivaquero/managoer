@@ -1,0 +1,79 @@
+package main
+
+import (
+	"os"
+	"testing"
+)
+
+// TestM5PerformanceBreakdownAgainstServer 验证桌面端 M5 绩效明细契约：
+// 三维度明细可读、任务/执行/整改口径与看板汇总一致、品种维度带供应口径、P1 指标保留空值、权限守卫。
+func TestM5PerformanceBreakdownAgainstServer(t *testing.T) {
+	base := os.Getenv("FARM_API")
+	if base == "" {
+		base = "http://127.0.0.1:8080"
+	}
+	if _, err := newAPIClient(base).Login("boss", "farm123456"); err != nil {
+		t.Skipf("后端未启动或不可达（%s）：%v", base, err)
+	}
+	boss, _ := mustLogin(t, base, "boss")
+	emp, _ := mustLogin(t, base, "employee")
+
+	week := "2026-W52"
+	bd, err := boss.Breakdown(week)
+	if err != nil {
+		t.Fatalf("绩效明细：%v", err)
+	}
+	if bd.Week != week {
+		t.Fatalf("明细周次异常：%s", bd.Week)
+	}
+	if len(bd.ByUser) == 0 || len(bd.ByPlot) == 0 || len(bd.ByVariety) == 0 {
+		t.Fatalf("三维度明细不应为空：user=%d plot=%d variety=%d", len(bd.ByUser), len(bd.ByPlot), len(bd.ByVariety))
+	}
+	// 比率范围为 [0,1]，任务数/执行量非负。
+	for _, row := range bd.ByUser {
+		assertDetailRow(t, "by_user", row.DimID, row.TasksTotal, row.TasksDone, row.TasksOverdue, row.TaskOnTimeRate, row.ExecRecordRate, row.ExecKg)
+	}
+	for _, row := range bd.ByPlot {
+		assertDetailRow(t, "by_plot", row.DimID, row.TasksTotal, row.TasksDone, row.TasksOverdue, row.TaskOnTimeRate, row.ExecRecordRate, row.ExecKg)
+	}
+	for _, row := range bd.ByVariety {
+		assertDetailRow(t, "by_variety", row.DimID, row.TasksTotal, row.TasksDone, row.TasksOverdue, row.TaskOnTimeRate, row.ExecRecordRate, row.ExecKg)
+		if row.DemandKg == nil || row.SupplyKg == nil || row.ShortageKg == nil {
+			t.Fatalf("品种维度应带供应口径：%+v", row)
+		}
+	}
+	// 与看板汇总的整改总数一致（按人维度汇总）。
+	sum, err := boss.Summary(week)
+	if err != nil {
+		t.Fatalf("看板汇总：%v", err)
+	}
+	rectFromUsers := 0
+	seenRect := map[int64]bool{}
+	for _, row := range bd.ByUser {
+		if !seenRect[row.DimID] {
+			rectFromUsers += row.RectTotal
+			seenRect[row.DimID] = true
+		}
+	}
+	if rectFromUsers != sum.RectTotal {
+		t.Fatalf("按人维度整改合计 %d 应等于看板整改总数 %d", rectFromUsers, sum.RectTotal)
+	}
+	// P0 阶段 P1 依赖指标保留空值。
+	if bd.LossRate != nil || bd.QualityPassRate != nil || bd.TrialSuccessRate != nil {
+		t.Fatalf("P1 依赖指标在 P0 应为空值：%+v", bd)
+	}
+	// 普通员工无看板权限，明细接口应 403。
+	if _, err := emp.Breakdown(week); err == nil {
+		t.Fatal("普通员工不应读取绩效明细")
+	}
+}
+
+func assertDetailRow(t *testing.T, label string, id int64, total, done, overdue int, onTime, execRate, execKg float64) {
+	t.Helper()
+	if total < 0 || done < 0 || overdue < 0 || done > total || execKg < 0 {
+		t.Fatalf("%s 维度 %d 计数异常：total=%d done=%d overdue=%d execKg=%.2f", label, id, total, done, overdue, execKg)
+	}
+	if onTime < 0 || onTime > 1 || execRate < 0 || execRate > 1 {
+		t.Fatalf("%s 维度 %d 比率越界：onTime=%.2f execRate=%.2f", label, id, onTime, execRate)
+	}
+}

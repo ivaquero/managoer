@@ -182,8 +182,28 @@ func fixtureApp() *app {
 			"待复查整改 1 项",
 		},
 	})
+	a.breakdown.Set(&dto.PerformanceBreakdown{
+		Week: "2026-W52",
+		ByUser: []dto.PerformanceDetail{
+			{DimID: 3, DimName: "阿明", TasksTotal: 5, TasksDone: 2, TasksOverdue: 1, TaskOnTimeRate: 0.5, ExecRecordRate: 1, ExecKg: 180, RectTotal: 2, RectClosed: 1, RectOnTimeRate: 1},
+			{DimID: 2, DimName: "林主管", TasksTotal: 2, TasksDone: 0, TaskOnTimeRate: 0, ExecRecordRate: 0},
+		},
+		ByPlot: []dto.PerformanceDetail{
+			{DimID: 1, DimName: "A1 叶菜一区", TasksTotal: 2, TasksDone: 1, TaskOnTimeRate: 1, ExecRecordRate: 1, ExecKg: 150},
+			{DimID: 3, DimName: "B1 瓜果区", TasksTotal: 1, TasksDone: 0, TaskOnTimeRate: 0},
+		},
+		ByVariety: []dto.PerformanceDetail{
+			{DimID: 1, DimName: "空心菜", TasksTotal: 2, TasksDone: 1, ExecKg: 150, DemandKg: ptrF(130), SupplyKg: ptrF(150), ShortageKg: ptrF(0), SupplyStatus: "risk"},
+			{DimID: 3, DimName: "上海青", TasksTotal: 1, TasksDone: 0, DemandKg: ptrF(50), SupplyKg: ptrF(20), ShortageKg: ptrF(30), SupplyStatus: "shortage"},
+		},
+	})
+	a.perfByUser.Set(a.breakdown.Peek().ByUser)
+	a.perfByPlot.Set(a.breakdown.Peek().ByPlot)
+	a.perfByVariety.Set(a.breakdown.Peek().ByVariety)
 	return a
 }
+
+func ptrF(v float64) *float64 { return &v }
 
 func TestLoginViewValidation(t *testing.T) {
 	a := newApp("http://127.0.0.1:8080", true)

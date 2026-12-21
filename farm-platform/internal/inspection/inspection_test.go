@@ -81,6 +81,19 @@ func TestEnumAndLabelHelpers(t *testing.T) {
 	}
 }
 
+func TestWorkerScopeExcludesPlotOwnership(t *testing.T) {
+	// 分区责任人可见范围不得仅凭地块归属扩张，否则同地块上与其无关的检查单会泄露。
+	if strings.Contains(workerScope, "plots") || strings.Contains(workerScope, "owner_user_id") {
+		t.Fatalf("workerScope 不应按地块归属过滤：%s", workerScope)
+	}
+	// 必须保留：被检查人、本人整改单、本人任务三条路径。
+	for _, frag := range []string{"i.target_user_id = ?", "r.assignee_id = ?", "t2.assignee_id = ?"} {
+		if !strings.Contains(workerScope, frag) {
+			t.Fatalf("workerScope 缺少可见路径 %q：%s", frag, workerScope)
+		}
+	}
+}
+
 func TestRoleInspectRectPerms(t *testing.T) {
 	has := func(role, perm string) bool { return platform.HasPerm(role, perm) }
 	// 场长拥有全部检查整改权限

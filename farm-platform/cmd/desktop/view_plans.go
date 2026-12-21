@@ -79,6 +79,7 @@ func (a *app) plansPage() {
 					ui.Show(func() bool { wp := a.planData.Get(); return wp != nil && wp.DemandRef.HasDrift }, func() {
 						ui.PrimaryButton("刷新需求快照").Disabled(func() bool { return a.busy.Get() }).OnClick(a.refreshPlanDemand)
 					})
+					ui.Button("周复盘").Disabled(func() bool { return a.busy.Get() }).OnClick(a.askReview)
 					ui.Button("撤回发布").Disabled(func() bool { return a.busy.Get() }).OnClick(a.unpublishPlan)
 				})
 			})
@@ -147,6 +148,87 @@ func (a *app) plansPage() {
 				ui.Row().Style(s.Gap(8)).Children(func() {
 					ui.PrimaryButton("确认发布").Disabled(func() bool { return a.busy.Get() }).OnClick(a.confirmDoPublish)
 					ui.Button("取消").OnClick(func() { a.confirmPublish.Set(false) })
+				})
+			})
+		})
+
+		// 周复盘面板（已发布/已关闭态可查看，已发布态可提交）
+		ui.Show(a.showReview, func() {
+			card(s.Background(s.Palette.SurfaceHover)).Children(func() {
+				ui.Text("周复盘 · 汇总与采收确认").Style(textH2)
+				ui.Show(func() bool { return a.reviewDraft.Get() == nil }, func() {
+					ui.Text("正在加载复盘汇总…").Style(textMuted)
+				})
+				ui.Show(func() bool { return a.reviewDraft.Get() != nil }, func() {
+					ui.Text(func() string {
+						rd := a.reviewDraft.Get()
+						if rd == nil {
+							return ""
+						}
+						return fmt.Sprintf("%s · %s · 任务 %d/%d 完成（逾期 %d）· 整改 %d 项（逾期 %d）· 断档 %d · 偏紧 %d",
+							rd.Week, planWeekStatusText(rd.WeekStatus), rd.TasksDone, rd.TasksTotal, rd.TasksOverdue,
+							rd.RectTotal, rd.RectOverdue, countSupplyStatus(rd.Supply, "shortage"), countSupplyStatus(rd.Supply, "risk"))
+					}).Style(textSmall)
+					ui.Show(func() bool {
+						rd := a.reviewDraft.Get()
+						return rd != nil && len(rd.Warnings) > 0
+					}, func() {
+						ui.Text(func() string {
+							rd := a.reviewDraft.Get()
+							if rd == nil {
+								return ""
+							}
+							return "预警：" + strings.Join(rd.Warnings, "；")
+						}).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+					})
+					ui.Text("实际采收确认（kg）：留空表示回退预计可采收量，确认值将回写 M2 供应计算").Style(textMuted)
+					ui.Column().Style(s.Gap(4)).Children(func() {
+						rd := a.reviewDraft.Get()
+						if rd == nil {
+							return
+						}
+						for _, h := range rd.Harvests {
+							pid := h.PlanID
+							label := fmt.Sprintf("%s %s（预计 %.1f）", h.PlotName, h.VarietyName, h.ExpectedKg)
+							inp, ok := a.rfKgInputs[pid]
+							if !ok {
+								inp = ui.NewSignal(fmt.Sprintf("%.1f", h.SuggestedKg))
+								a.rfKgInputs[pid] = inp
+							}
+							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Text(label).Style(s.Width(220), s.FontSize(12))
+								ui.TextInput(inp).Placeholder("kg").Style(s.Width(100))
+							})
+						}
+					})
+					ui.TextInput(a.rfDecisions).Placeholder("复盘结论与下周改进项（可选，如：断档品种下周补种）").Label("复盘结论").Style(s.Width(s.Fill))
+					ui.Show(func() bool {
+						rd := a.reviewDraft.Get()
+						return rd != nil && rd.Reviewed
+					}, func() {
+						ui.Text(func() string {
+							rd := a.reviewDraft.Get()
+							if rd == nil || rd.ReviewedAt == nil {
+								return "该周已复盘关闭"
+							}
+							return fmt.Sprintf("该周已于 %s 复盘关闭，计划行已锁定", rd.ReviewedAt.Local().Format("01-02 15:04"))
+						}).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
+					})
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Show(func() bool {
+							rd := a.reviewDraft.Get()
+							return rd != nil && rd.WeekStatus == "published" && a.can("plan:manage")
+						}, func() {
+							ui.PrimaryButton("提交复盘并关闭周").Disabled(func() bool { return a.busy.Get() }).OnClick(a.confirmSubmitReview)
+						})
+						ui.Show(func() bool {
+							rd := a.reviewDraft.Get()
+							return rd != nil && rd.WeekStatus == "closed" && a.can("plan:manage")
+						}, func() {
+							ui.Button("撤回复盘").Disabled(func() bool { return a.busy.Get() }).OnClick(a.reopenReview)
+						})
+						ui.Button("收起").OnClick(func() { a.showReview.Set(false) })
+					})
 				})
 			})
 		})
@@ -673,6 +755,104 @@ func (a *app) deletePlanRow(id int64) {
 			if a.pfEditing.Peek() == strconv.FormatInt(id, 10) {
 				a.resetPlanForm()
 			}
+			a.reloadAsync()
+		})
+	}()
+}
+
+// askReview 打开周复盘面板，清空表单输入（输入框值由 reload 的草案预填）。
+func (a *app) askReview() {
+	wp := a.planData.Peek()
+	if wp == nil || (wp.Status != "published" && wp.Status != "closed") {
+		a.setNotice("仅已发布或已关闭的周计划可查看复盘", true)
+		return
+	}
+	a.rfDecisions.Set("")
+	a.rfKgInputs = map[int64]*ui.Signal[string]{}
+	a.showReview.Set(true)
+}
+
+// confirmSubmitReview 提交周复盘：解析确认的采收量，调用后端关闭周并回写 M2。
+func (a *app) confirmSubmitReview() {
+	if a.busy.Peek() {
+		return
+	}
+	rd := a.reviewDraft.Peek()
+	if rd == nil || rd.WeekStatus != "published" || rd.Reviewed {
+		a.setNotice("该周不可重复提交复盘", true)
+		return
+	}
+	if a.offline {
+		a.setNotice("离线模式：未发送请求", true)
+		return
+	}
+	req := dto.WeekReviewSubmitRequest{Version: rd.Version, Decisions: a.rfDecisions.Peek(), HarvestConfirms: []dto.HarvestConfirm{}}
+	for pid, inp := range a.rfKgInputs {
+		raw := strings.TrimSpace(inp.Peek())
+		if raw == "" {
+			continue
+		}
+		kg, err := strconv.ParseFloat(raw, 64)
+		if err != nil || kg < 0 {
+			a.setNotice("采收确认数量须为非负数字（kg）", true)
+			return
+		}
+		req.HarvestConfirms = append(req.HarvestConfirms, dto.HarvestConfirm{PlanID: pid, Kg: kg})
+	}
+	a.busy.Set(true)
+	c := ui.Current()
+	cl := a.client
+	week := rd.Week
+	key := fmt.Sprintf("review-%s-%d", week, time.Now().UnixNano())
+	go func() {
+		res, err := cl.SubmitReview(week, req, key)
+		c.Post(func() {
+			a.busy.Set(false)
+			if err != nil {
+				a.setNotice("提交周复盘失败："+err.Error(), true)
+				a.reloadAsync()
+				return
+			}
+			msg := fmt.Sprintf("周计划 %s 已复盘关闭（v%d），确认采收 %d 行", res.Week, res.Version, res.ConfirmedRows)
+			if len(res.Warnings) > 0 {
+				msg += "；预警：" + strings.Join(res.Warnings, "；")
+			}
+			a.setNotice(msg, false)
+			a.reloadAsync()
+		})
+	}()
+}
+
+// reopenReview 撤回复盘：closed → published，允许重新确认采收量并提交。
+func (a *app) reopenReview() {
+	if a.busy.Peek() {
+		return
+	}
+	rd := a.reviewDraft.Peek()
+	if rd == nil || rd.WeekStatus != "closed" {
+		a.setNotice("仅已关闭的周可撤回复盘", true)
+		return
+	}
+	if a.offline {
+		a.setNotice("离线模式：未发送请求", true)
+		return
+	}
+	a.busy.Set(true)
+	c := ui.Current()
+	cl := a.client
+	week := rd.Week
+	go func() {
+		res, err := cl.ReopenWeek(week, rd.Version)
+		c.Post(func() {
+			a.busy.Set(false)
+			if err != nil {
+				a.setNotice("撤回复盘失败："+err.Error(), true)
+				a.reloadAsync()
+				return
+			}
+			a.rfDecisions.Set("")
+			a.rfKgInputs = map[int64]*ui.Signal[string]{}
+			a.setNotice(fmt.Sprintf("周计划 %s 已撤回复盘，回到已发布态（v%d）", res.Week, res.Version), false)
 			a.reloadAsync()
 		})
 	}()

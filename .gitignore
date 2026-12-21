@@ -8,6 +8,7 @@ __pycache__/
 .venv/
 .dev
 .workbuddy
+.*tmp*
 
 *.exe
 *.pdf

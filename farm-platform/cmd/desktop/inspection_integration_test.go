@@ -291,9 +291,10 @@ func TestM4InspectionLifecycleAgainstServer(t *testing.T) {
 			t.Fatalf("工人不应看到他人整改单：%+v", r)
 		}
 	}
-	empIns, err := emp.Inspections("")
-	if err != nil || len(empIns) != 0 {
-		t.Fatalf("普通员工无检查权限/关联时不应看到检查单：err=%v len=%d", err, len(empIns))
+	// 普通员工无检查/整改查看权限，列表接口应返回 403（与 design.md 第 8 章职责划分一致）。
+	_, err = emp.Inspections("")
+	if err == nil || !strings.Contains(err.Error(), "无权") {
+		t.Fatalf("普通员工无检查权限应被拒绝：err=%v", err)
 	}
 	_, err = emp.CreateInspection(dto.CreateInspectionRequest{
 		CheckType: "daily", Title: "普通员工建检查单",

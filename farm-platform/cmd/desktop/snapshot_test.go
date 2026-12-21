@@ -7,7 +7,11 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"farm-platform/pkg/dto"
 )
+
+func ptrInt64Local(v int64) *int64 { return &v }
 
 // TestSnapshots 用 ui.NewTester 的无窗口渲染能力导出各页面截图，作为原型 Gate 的视觉留档。
 // 运行：go test ./cmd/desktop -run TestSnapshots
@@ -60,6 +64,37 @@ func TestSnapshots(t *testing.T) {
 	save("06-dashboard", tb)
 	tb.Close()
 
+	// M4 检查整改页：检查单列表 + 异常检查项关联的整改单
+	d := fixtureApp()
+	d.inspections.Set([]dto.InspectionDTO{
+		{ID: 1, CheckDate: "2026-12-20", CheckType: "daily", Title: "A1 叶菜区日常检查",
+			PlotName: "A1 叶菜一区", TargetUserName: "阿明", InspectorName: "小周",
+			Status: "open", Note: "发现蚜虫虫害需限期防治", ItemCount: 5, FailCount: 1,
+			RectTotal: 1, RectClosed: 0, RectOverdue: 0,
+			Items: []dto.InspectionItemDTO{
+				{ID: 1, Seq: 1, Name: "田间卫生与杂草", Result: "pass"},
+				{ID: 2, Seq: 2, Name: "灌溉与排水", Result: "pass"},
+				{ID: 3, Seq: 3, Name: "病虫害情况", Result: "fail", Remark: "空心菜叶片发现蚜虫", RectificationID: ptrInt64Local(1), RectificationStatus: "pending"},
+				{ID: 4, Seq: 4, Name: "农事操作规范", Result: "pass"},
+			}},
+		{ID: 2, CheckDate: "2026-12-18", CheckType: "weekly", Title: "叶菜区周检（计划与记录）",
+			PlotName: "A1 叶菜一区", InspectorName: "小周", Status: "closed",
+			ItemCount: 5, FailCount: 1, RectTotal: 1, RectClosed: 1, RectOverdue: 0},
+	})
+	d.rectifications.Set([]dto.RectificationDTO{
+		{ID: 1, InspectionID: 1, InspectionTitle: "A1 叶菜区日常检查", CheckType: "daily",
+			CheckDate: "2026-12-20", ItemName: "病虫害情况", Title: "A1 空心菜蚜虫防治",
+			Issue: "叶片有蚜虫，部分叶面发黄", Requirement: "3 日内完成生物药剂防治",
+			Photos: []string{}, AssigneeID: 3, AssigneeName: "阿明", ReviewerID: 4,
+			ReviewerName: "小周", DueDate: "2026-12-23", Status: "pending"},
+	})
+	td := ui.NewTester(d.root, 1360, 860)
+	if err := td.Click("检查整改"); err != nil {
+		t.Fatal(err)
+	}
+	save("08-inspection", td)
+	td.Close()
+
 	// 已发布且存在需求漂移的周计划页
 	c := publishedFixtureApp()
 	tc := ui.NewTester(c.root, 1360, 860)
@@ -68,4 +103,30 @@ func TestSnapshots(t *testing.T) {
 	}
 	save("07-plan-published", tc)
 	tc.Close()
+
+	// 周复盘面板：已发布周的复盘草案 + 采收确认输入
+	e := publishedFixtureApp()
+	e.reviewDraft.Set(&dto.WeekReviewDraft{
+		Week: "2026-W52", WeekStatus: "published", Version: 3,
+		Supply: []dto.SupplyRow{
+			{VarietyID: 1, VarietyName: "空心菜", DemandKg: 160, PlannedHarvestKg: 150, SupplyKg: 190, Status: "risk"},
+			{VarietyID: 3, VarietyName: "上海青", DemandKg: 110, PlannedHarvestKg: 45, SupplyKg: 80, ShortageKg: 30, Status: "shortage"},
+		},
+		Harvests: []dto.ReviewHarvest{
+			{PlanID: 1, PlotName: "A1 叶菜一区", VarietyName: "空心菜", ExpectedKg: 150, SuggestedKg: 150},
+			{PlanID: 2, PlotName: "A2 叶菜二区", VarietyName: "上海青", ExpectedKg: 45, SuggestedKg: 45},
+		},
+		TasksTotal: 14, TasksDone: 8, TasksOverdue: 2, TaskOnTimeRate: 0.75, ExecRecordRate: 0.875,
+		RectTotal: 2, RectClosed: 1, RectOverdue: 0, RectOnTimeRate: 1,
+		Warnings: []string{"断档预警：上海青 缺口 30.0 kg"},
+	})
+	te := ui.NewTester(e.root, 1360, 860)
+	if err := te.Click("周滚动计划"); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.Click("周复盘"); err != nil {
+		t.Fatal(err)
+	}
+	save("09-week-review", te)
+	te.Close()
 }

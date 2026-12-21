@@ -56,7 +56,7 @@ func seedInspection(db *gorm.DB) error {
 			Title:       "A1 空心菜蚜虫防治",
 			Issue:       "检查发现空心菜叶片有蚜虫，部分叶面发黄，存在扩散风险",
 			Requirement: "3 日内完成生物药剂防治并复查虫口密度",
-			Photos:      "[]", AssigneeID: workerID, ReviewerID: inspectorID,
+			Photos:      "[]", RectifyPhotos: "[]", AssigneeID: workerID, ReviewerID: inspectorID,
 			DueDate: today.AddDate(0, 0, 2), Status: "pending", CreatedBy: ptrInt64(inspectorID),
 		}
 		if err := tx.Create(&rect1).Error; err != nil {

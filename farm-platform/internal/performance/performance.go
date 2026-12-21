@@ -123,4 +123,18 @@ func RegisterRoutes(rg *gin.RouterGroup, db *gorm.DB) {
 		}
 		platform.OK(c, sum)
 	})
+	// M5 绩效明细：按人/地块/品种下钻，只读业务数据。
+	rg.GET("/dashboard/breakdown", platform.RequirePerm(platform.PermDashboardView), func(c *gin.Context) {
+		week := c.DefaultQuery("week", platform.WeekOf(time.Now()))
+		if _, _, err := platform.WeekRange(week); err != nil {
+			platform.Fail(c, errs.BadRequest(err.Error()))
+			return
+		}
+		out, err := svc.Breakdown(week)
+		if err != nil {
+			platform.Fail(c, err)
+			return
+		}
+		platform.OK(c, out)
+	})
 }

@@ -57,11 +57,16 @@ type app struct {
 	plans              *ui.Signal[[]dto.PlanRow]
 	planData           *ui.Signal[*dto.WeeklyPlans]
 	planSupply         *ui.Signal[[]dto.SupplyRow]
+	reviewDraft        *ui.Signal[*dto.WeekReviewDraft]
 	tasks              *ui.Signal[[]dto.TaskDTO]
 	executions         *ui.Signal[[]dto.ExecutionRecordDTO]
 	inspections        *ui.Signal[[]dto.InspectionDTO]
 	rectifications     *ui.Signal[[]dto.RectificationDTO]
 	dashboard          *ui.Signal[*dto.DashboardSummary]
+	breakdown          *ui.Signal[*dto.PerformanceBreakdown]
+	perfByUser         *ui.Signal[[]dto.PerformanceDetail]
+	perfByPlot         *ui.Signal[[]dto.PerformanceDetail]
+	perfByVariety      *ui.Signal[[]dto.PerformanceDetail]
 	updatedAt          *ui.Signal[string]
 
 	// 登录表单
@@ -95,6 +100,10 @@ type app struct {
 	pfExpected     *ui.Signal[string]
 	pfDest         *ui.Signal[string]
 	confirmPublish *ui.Signal[bool]
+	// 周复盘表单（M2 闭环）
+	showReview  *ui.Signal[bool]
+	rfDecisions *ui.Signal[string]
+	rfKgInputs  map[int64]*ui.Signal[string]
 
 	// 任务表单
 	tfPlan     *ui.Signal[string]
@@ -176,11 +185,16 @@ func newApp(baseURL string, offline bool) *app {
 		plans:              ui.NewSignalFunc([]dto.PlanRow(nil), nil),
 		planData:           ui.NewSignal[*dto.WeeklyPlans](nil),
 		planSupply:         ui.NewSignalFunc([]dto.SupplyRow(nil), nil),
+		reviewDraft:        ui.NewSignal[*dto.WeekReviewDraft](nil),
 		tasks:              ui.NewSignalFunc([]dto.TaskDTO(nil), nil),
 		executions:         ui.NewSignalFunc([]dto.ExecutionRecordDTO(nil), nil),
 		inspections:        ui.NewSignalFunc([]dto.InspectionDTO(nil), nil),
 		rectifications:     ui.NewSignalFunc([]dto.RectificationDTO(nil), nil),
 		dashboard:          ui.NewSignal[*dto.DashboardSummary](nil),
+		breakdown:          ui.NewSignal[*dto.PerformanceBreakdown](nil),
+		perfByUser:         ui.NewSignalFunc[[]dto.PerformanceDetail](nil, nil),
+		perfByPlot:         ui.NewSignalFunc[[]dto.PerformanceDetail](nil, nil),
+		perfByVariety:      ui.NewSignalFunc[[]dto.PerformanceDetail](nil, nil),
 		updatedAt:          ui.NewSignal(""),
 
 		loginUser:  ui.NewSignal(""),
@@ -210,6 +224,9 @@ func newApp(baseURL string, offline bool) *app {
 		pfExpected:     ui.NewSignal("40"),
 		pfDest:         ui.NewSignal("销售/配送"),
 		confirmPublish: ui.NewSignal(false),
+		showReview:     ui.NewSignal(false),
+		rfDecisions:    ui.NewSignal(""),
+		rfKgInputs:     map[int64]*ui.Signal[string]{},
 
 		tfPlan:     ui.NewSignal(""),
 		tfTitle:    ui.NewSignal(""),
@@ -335,10 +352,18 @@ func (a *app) logout() {
 	a.sseConnected.Set(false)
 	a.lastEvent.Set("")
 	a.dashboard.Set(nil)
+	a.breakdown.Set(nil)
+	a.perfByUser.Set(nil)
+	a.perfByPlot.Set(nil)
+	a.perfByVariety.Set(nil)
 	a.plans.Set(nil)
 	a.planData.Set(nil)
 	a.planSupply.Set(nil)
+	a.reviewDraft.Set(nil)
 	a.confirmPublish.Set(false)
+	a.showReview.Set(false)
+	a.rfDecisions.Set("")
+	a.rfKgInputs = map[int64]*ui.Signal[string]{}
 	a.pfEditing.Set("")
 	a.tasks.Set(nil)
 	a.executions.Set(nil)
@@ -412,6 +437,7 @@ func (a *app) reloadAsync() {
 	canDashboard := a.can("dashboard:view")
 	canInspect := a.can("inspect:view")
 	canRect := a.can("rect:view")
+	canPlanView := a.can("plan:view")
 	cl := a.client
 	go func() {
 		var (
@@ -470,10 +496,23 @@ func (a *app) reloadAsync() {
 				return
 			}
 		}
+		var review *dto.WeekReviewDraft
+		if canPlanView && (plans.Status == "published" || plans.Status == "closed") {
+			if rd, rerr := cl.ReviewDraft(week); rerr == nil {
+				review = &rd
+			} else {
+				c.Post(func() { a.setNotice("加载周复盘草案失败："+rerr.Error(), true) })
+			}
+		}
 		var sum dto.DashboardSummary
+		var breakdown dto.PerformanceBreakdown
 		if canDashboard {
 			if sum, err = cl.Summary(week); err != nil {
 				c.Post(func() { a.setNotice("加载绩效看板失败："+err.Error(), true) })
+				return
+			}
+			if breakdown, err = cl.Breakdown(week); err != nil {
+				c.Post(func() { a.setNotice("加载绩效明细失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -497,6 +536,7 @@ func (a *app) reloadAsync() {
 			a.plans.Set(plans.Rows)
 			a.planData.Set(&plans)
 			a.planSupply.Set(plans.Supply)
+			a.reviewDraft.Set(review)
 			a.ensurePlanDefaults(false)
 			a.tasks.Set(tasks)
 			a.executions.Set(executions)
@@ -504,8 +544,16 @@ func (a *app) reloadAsync() {
 			a.rectifications.Set(rects)
 			if canDashboard {
 				a.dashboard.Set(&sum)
+				a.breakdown.Set(&breakdown)
+				a.perfByUser.Set(breakdown.ByUser)
+				a.perfByPlot.Set(breakdown.ByPlot)
+				a.perfByVariety.Set(breakdown.ByVariety)
 			} else {
 				a.dashboard.Set(nil)
+				a.breakdown.Set(nil)
+				a.perfByUser.Set(nil)
+				a.perfByPlot.Set(nil)
+				a.perfByVariety.Set(nil)
 			}
 			a.updatedAt.Set(time.Now().Format("15:04:05"))
 		})

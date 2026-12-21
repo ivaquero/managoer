@@ -264,7 +264,12 @@ func (s *Service) CreateRectification(req dto.CreateRectificationRequest, actor 
 	if err != nil {
 		return dto.RectificationDTO{}, err
 	}
-	photos, err := validatePhotos(s.DB, req.Photos)
+	// 未显式指定照片时，继承检查单的现场问题照片，作为整改证据起点。
+	rectPhotos := req.Photos
+	if len(rectPhotos) == 0 {
+		rectPhotos = decodePhotos(ins.Photos)
+	}
+	photos, err := validatePhotos(s.DB, rectPhotos)
 	if err != nil {
 		return dto.RectificationDTO{}, err
 	}
@@ -331,7 +336,7 @@ func (s *Service) CreateRectification(req dto.CreateRectificationRequest, actor 
 		}
 		rec := platform.Rectification{
 			InspectionID: ins.ID, ItemID: itemID, Title: title, Issue: issue, Requirement: requirement,
-			Photos: encodePhotos(photos), AssigneeID: assignee.ID, ReviewerID: reviewer.ID,
+			Photos: encodePhotos(photos), RectifyPhotos: "[]", AssigneeID: assignee.ID, ReviewerID: reviewer.ID,
 			DueDate: due, Status: "pending", CreatedBy: &uid,
 		}
 		if err := tx.Create(&rec).Error; err != nil {

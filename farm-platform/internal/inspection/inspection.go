@@ -97,11 +97,11 @@ const inspectionSelect = `SELECT i.id, to_char(i.check_date, 'YYYY-MM-DD') AS ch
 	LEFT JOIN users iu ON iu.id = i.inspector_id
 	WHERE i.deleted_at IS NULL`
 
-// workerScope 限定分区责任人可见的检查单：被检查人、关联地块/任务责任人，或其名下整改单所属检查单。
+// workerScope 限定分区责任人可见的检查单：被检查人、关联任务责任人，或其名下整改单所属检查单。
+// 注意：仅凭地块归属不纳入可见范围，否则同一地块上与被检查人无关的检查单也会泄露给责任人。
 const workerScope = ` AND (i.target_user_id = ? OR EXISTS (
 		SELECT 1 FROM rectifications r WHERE r.inspection_id = i.id AND r.assignee_id = ? AND r.deleted_at IS NULL)
-	OR EXISTS (SELECT 1 FROM tasks t2 WHERE t2.id = i.task_id AND t2.assignee_id = ? AND t2.deleted_at IS NULL)
-	OR EXISTS (SELECT 1 FROM plots p2 WHERE p2.id = i.plot_id AND p2.owner_user_id = ?))`
+	OR EXISTS (SELECT 1 FROM tasks t2 WHERE t2.id = i.task_id AND t2.assignee_id = ? AND t2.deleted_at IS NULL))`
 
 type itemRow struct {
 	ID                  int64  `gorm:"column:id"`
@@ -306,7 +306,7 @@ func (s *Service) ListInspections(f InspectFilter, actor platform.Claims) ([]dto
 	args := make([]any, 0, 12)
 	if actor.Role == platform.RoleWorker {
 		q += workerScope
-		args = append(args, actor.UserID, actor.UserID, actor.UserID, actor.UserID)
+		args = append(args, actor.UserID, actor.UserID, actor.UserID)
 	}
 	if f.Week != "" {
 		start, end, err := platform.WeekRange(f.Week)
@@ -378,7 +378,7 @@ func (s *Service) getInspection(id int64, actor *platform.Claims) (dto.Inspectio
 	args := []any{id}
 	if actor != nil && actor.Role == platform.RoleWorker {
 		q += workerScope
-		args = append(args, actor.UserID, actor.UserID, actor.UserID, actor.UserID)
+		args = append(args, actor.UserID, actor.UserID, actor.UserID)
 	}
 	var r inspectionRow
 	if err := s.DB.Raw(q, args...).Scan(&r).Error; err != nil {
