@@ -813,3 +813,90 @@ type SalesDeliverRequest struct {
 	Driver      string  `json:"driver,omitempty"`
 	Note        string  `json:"note,omitempty"`
 }
+
+// ===== M9 知识与培训（P1）=====
+
+// SOPDocumentDTO 是制度/SOP 文档。
+type SOPDocumentDTO struct {
+	ID          int64      `json:"id"`
+	DocCode     string     `json:"doc_code"`
+	Title       string     `json:"title"`
+	Category    string     `json:"category"`
+	DocVersion  string     `json:"doc_version"`
+	Content     string     `json:"content"`
+	Status      string     `json:"status"`
+	EffectiveOn *time.Time `json:"effective_on,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// CreateSOPDocumentRequest 新建制度/SOP 文档。
+type CreateSOPDocumentRequest struct {
+	DocCode    string `json:"doc_code"`
+	Title      string `json:"title"`
+	Category   string `json:"category,omitempty"`
+	DocVersion string `json:"doc_version,omitempty"`
+	Content    string `json:"content,omitempty"`
+}
+
+// TrainingSessionDTO 是培训场次，含签到与成绩汇总。
+type TrainingSessionDTO struct {
+	ID          int64     `json:"id"`
+	Title       string    `json:"title"`
+	SOPID       *int64    `json:"sop_id,omitempty"`
+	SOPTitle    string    `json:"sop_title,omitempty"`
+	TrainerID   *int64    `json:"trainer_id,omitempty"`
+	TrainerName string    `json:"trainer_name,omitempty"`
+	TrainedOn   time.Time `json:"trained_on"`
+	DurationMin int       `json:"duration_min"`
+	Location    string    `json:"location"`
+	PassScore   float64   `json:"pass_score"`
+	Attendees   int       `json:"attendees"`
+	Present     int       `json:"present"`
+	Passed      int       `json:"passed"`
+	AvgScore    *float64  `json:"avg_score,omitempty"`
+	Note        string    `json:"note"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// CreateTrainingSessionRequest 新建培训场次。
+type CreateTrainingSessionRequest struct {
+	Title       string  `json:"title"`
+	SOPID       *int64  `json:"sop_id,omitempty"`
+	TrainerID   *int64  `json:"trainer_id,omitempty"`
+	TrainedOn   string  `json:"trained_on,omitempty"`
+	DurationMin int     `json:"duration_min,omitempty"`
+	Location    string  `json:"location,omitempty"`
+	PassScore   float64 `json:"pass_score,omitempty"`
+	Note        string  `json:"note,omitempty"`
+}
+
+// TrainingAttendanceDTO 是培训签到与考试记录。
+type TrainingAttendanceDTO struct {
+	ID           int64     `json:"id"`
+	SessionID    int64     `json:"session_id"`
+	SessionTitle string    `json:"session_title,omitempty"`
+	UserID       int64     `json:"user_id"`
+	UserName     string    `json:"user_name,omitempty"`
+	Status       string    `json:"status"`
+	Score        *float64  `json:"score,omitempty"`
+	Note         string    `json:"note"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// CreateTrainingAttendanceRequest 登记培训签到与成绩；同场次同一人重复登记返回 409。
+type CreateTrainingAttendanceRequest struct {
+	UserID int64    `json:"user_id"`
+	Status string   `json:"status,omitempty"` // present / absent
+	Score  *float64 `json:"score,omitempty"`
+	Note   string   `json:"note,omitempty"`
+}
+
+// TrainingStats 是培训汇总：覆盖率 = 有签到记录人数 / 启用员工数；通过率 = 成绩达标人次 / 有成绩人次。
+type TrainingStats struct {
+	SOPCount     int      `json:"sop_count"`
+	PublishedSOP int      `json:"published_sop"`
+	SessionCount int      `json:"session_count"`
+	Attendees    int      `json:"attendees"`
+	PresentRate  *float64 `json:"present_rate,omitempty"`
+	PassRate     *float64 `json:"pass_rate,omitempty"`
+}

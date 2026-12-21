@@ -83,6 +83,12 @@ type app struct {
 	salesDeliveries *ui.Signal[[]dto.SalesDeliveryDTO]
 	salesSelected   *ui.Signal[int64]
 
+	// M9 知识与培训
+	sopDocs       *ui.Signal[[]dto.SOPDocumentDTO]
+	trainSessions *ui.Signal[[]dto.TrainingSessionDTO]
+	trainAtts     *ui.Signal[[]dto.TrainingAttendanceDTO]
+	trainStats    *ui.Signal[*dto.TrainingStats]
+
 	// 登录表单
 	loginUser  *ui.Signal[string]
 	loginPass  *ui.Signal[string]
@@ -152,6 +158,20 @@ type app struct {
 	sdQty      *ui.Signal[string]
 	sdDriver   *ui.Signal[string]
 	sdDate     *ui.Signal[string]
+
+	// M9 表单
+	tsCode     *ui.Signal[string]
+	tsTitle    *ui.Signal[string]
+	tsCategory *ui.Signal[string]
+	tsContent  *ui.Signal[string]
+	trTitle    *ui.Signal[string]
+	trSOP      *ui.Signal[string]
+	trTrainer  *ui.Signal[string]
+	trDate     *ui.Signal[string]
+	trPass     *ui.Signal[string]
+	taSession  *ui.Signal[string]
+	taUser     *ui.Signal[string]
+	taScore    *ui.Signal[string]
 
 	// 任务表单
 	tfPlan     *ui.Signal[string]
@@ -257,6 +277,11 @@ func newApp(baseURL string, offline bool) *app {
 		salesDeliveries: ui.NewSignalFunc([]dto.SalesDeliveryDTO(nil), nil),
 		salesSelected:   ui.NewSignal(int64(0)),
 
+		sopDocs:       ui.NewSignalFunc([]dto.SOPDocumentDTO(nil), nil),
+		trainSessions: ui.NewSignalFunc([]dto.TrainingSessionDTO(nil), nil),
+		trainAtts:     ui.NewSignalFunc([]dto.TrainingAttendanceDTO(nil), nil),
+		trainStats:    ui.NewSignal[*dto.TrainingStats](nil),
+
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
 		loginError: ui.NewSignal(""),
@@ -319,6 +344,19 @@ func newApp(baseURL string, offline bool) *app {
 		sdQty:      ui.NewSignal(""),
 		sdDriver:   ui.NewSignal(""),
 		sdDate:     ui.NewSignal(now.Format("2006-01-02")),
+
+		tsCode:     ui.NewSignal(""),
+		tsTitle:    ui.NewSignal(""),
+		tsCategory: ui.NewSignal(""),
+		tsContent:  ui.NewSignal(""),
+		trTitle:    ui.NewSignal(""),
+		trSOP:      ui.NewSignal(""),
+		trTrainer:  ui.NewSignal(""),
+		trDate:     ui.NewSignal(now.Format("2006-01-02")),
+		trPass:     ui.NewSignal("60"),
+		taSession:  ui.NewSignal(""),
+		taUser:     ui.NewSignal(""),
+		taScore:    ui.NewSignal(""),
 
 		tfPlan:     ui.NewSignal(""),
 		tfTitle:    ui.NewSignal(""),
@@ -469,6 +507,10 @@ func (a *app) logout() {
 	a.pbCode.Set("")
 	a.pbTitle.Set("")
 	a.piQty.Set("")
+	a.tsCode.Set("")
+	a.tsTitle.Set("")
+	a.trTitle.Set("")
+	a.taScore.Set("")
 	a.tbCode.Set("")
 	a.tbTitle.Set("")
 	a.pfEditing.Set("")
@@ -486,6 +528,10 @@ func (a *app) logout() {
 	a.plots.Set(nil)
 	a.varieties.Set(nil)
 	a.users.Set(nil)
+	a.sopDocs.Set(nil)
+	a.trainSessions.Set(nil)
+	a.trainAtts.Set(nil)
+	a.trainStats.Set(nil)
 	a.notice.Set("")
 	a.page.Set("demands")
 }
@@ -549,6 +595,7 @@ func (a *app) reloadAsync() {
 	canProcessing := a.can("processing:view")
 	canTrial := a.can("trial:view")
 	canSales := a.can("sales:view")
+	canTraining := a.can("training:view")
 	cl := a.client
 	go func() {
 		var (
@@ -622,6 +669,10 @@ func (a *app) reloadAsync() {
 		var salesCustomers []dto.SalesCustomerDTO
 		var salesOrders []dto.SalesOrderDTO
 		var salesDeliveries []dto.SalesDeliveryDTO
+		var sopDocs []dto.SOPDocumentDTO
+		var trainSessions []dto.TrainingSessionDTO
+		var trainAtts []dto.TrainingAttendanceDTO
+		var trainStats dto.TrainingStats
 		if canInventory {
 			if invBatches, err = cl.InventoryBatches(""); err != nil {
 				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
@@ -655,6 +706,24 @@ func (a *app) reloadAsync() {
 			}
 			if salesDeliveries, err = cl.SalesDeliveries(0); err != nil {
 				c.Post(func() { a.setNotice("加载配送记录失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canTraining {
+			if sopDocs, err = cl.SOPDocuments(); err != nil {
+				c.Post(func() { a.setNotice("加载制度/SOP 失败："+err.Error(), true) })
+				return
+			}
+			if trainSessions, err = cl.TrainingSessions(); err != nil {
+				c.Post(func() { a.setNotice("加载培训场次失败："+err.Error(), true) })
+				return
+			}
+			if trainAtts, err = cl.TrainingAttendances(0); err != nil {
+				c.Post(func() { a.setNotice("加载培训签到失败："+err.Error(), true) })
+				return
+			}
+			if trainStats, err = cl.TrainingStats(); err != nil {
+				c.Post(func() { a.setNotice("加载培训汇总失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -703,6 +772,22 @@ func (a *app) reloadAsync() {
 			a.salesCustomers.Set(salesCustomers)
 			a.salesOrders.Set(salesOrders)
 			a.salesDeliveries.Set(salesDeliveries)
+			if canTraining {
+				a.sopDocs.Set(sopDocs)
+				a.trainSessions.Set(trainSessions)
+				a.trainAtts.Set(trainAtts)
+				st := trainStats
+				a.trainStats.Set(&st)
+				if a.trSOP.Peek() == "" && len(sopDocs) > 0 {
+					a.trSOP.Set(strconv.FormatInt(sopDocs[0].ID, 10))
+				}
+				if a.taSession.Peek() == "" && len(trainSessions) > 0 {
+					a.taSession.Set(strconv.FormatInt(trainSessions[0].ID, 10))
+				}
+				if a.taUser.Peek() == "" && len(users) > 0 {
+					a.taUser.Set(strconv.FormatInt(users[0].ID, 10))
+				}
+			}
 			if a.soCustomer.Peek() == "" && len(salesCustomers) > 0 {
 				a.soCustomer.Set(strconv.FormatInt(salesCustomers[0].ID, 10))
 			}

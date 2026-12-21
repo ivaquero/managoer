@@ -192,6 +192,32 @@ func TestSnapshots(t *testing.T) {
 	}
 	save("13-sales", tg)
 	tg.Close()
+
+	// M9 知识与培训：SOP 发布状态、培训场次汇总、签到考试记录。
+	h := fixtureApp()
+	h.perms.Set(append(h.perms.Peek(), "training:view", "training:manage"))
+	h.sopDocs.Set([]dto.SOPDocumentDTO{
+		{ID: 1, DocCode: "SOP-001", Title: "叶菜采收与分级规范", Category: "采收作业", DocVersion: "v2", Status: "published", EffectiveOn: ptrTimeLocal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))},
+		{ID: 2, DocCode: "SOP-002", Title: "加工间卫生操作卡", Category: "加工卫生", DocVersion: "v1", Status: "draft"},
+	})
+	h.trainSessions.Set([]dto.TrainingSessionDTO{
+		{ID: 1, Title: "叶菜采收规范培训", SOPTitle: "叶菜采收与分级规范", TrainerName: "林主管", TrainedOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), DurationMin: 45, Attendees: 3, Present: 3, Passed: 2, AvgScore: ptrFloatLocal(77.3)},
+		{ID: 2, Title: "加工卫生操作培训", SOPTitle: "加工间卫生操作卡", TrainerName: "何师傅", TrainedOn: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC), DurationMin: 30, Attendees: 2, Present: 1, Passed: 1, AvgScore: ptrFloatLocal(85)},
+	})
+	h.trainAtts.Set([]dto.TrainingAttendanceDTO{
+		{ID: 1, SessionID: 1, SessionTitle: "叶菜采收规范培训", UserID: 1, UserName: "阿明", Status: "present", Score: ptrFloatLocal(85), Note: "考核合格"},
+		{ID: 2, SessionID: 1, SessionTitle: "叶菜采收规范培训", UserID: 2, UserName: "小周", Status: "present", Score: ptrFloatLocal(92), Note: "优秀"},
+		{ID: 3, SessionID: 2, SessionTitle: "加工卫生操作培训", UserID: 1, UserName: "阿明", Status: "present", Score: ptrFloatLocal(55), Note: "需补训"},
+		{ID: 4, SessionID: 2, SessionTitle: "加工卫生操作培训", UserID: 2, UserName: "小周", Status: "absent", Note: "请假"},
+	})
+	pr, pa := 0.8, 0.6667
+	h.trainStats.Set(&dto.TrainingStats{SOPCount: 2, PublishedSOP: 1, SessionCount: 2, Attendees: 5, PresentRate: &pr, PassRate: &pa})
+	th := ui.NewTester(h.root, 1360, 860)
+	if err := th.Click("知识与培训"); err != nil {
+		t.Fatal(err)
+	}
+	save("14-training", th)
+	th.Close()
 }
 
 func ptrTimeLocal(t time.Time) *time.Time { return &t }

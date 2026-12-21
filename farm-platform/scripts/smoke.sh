@@ -656,3 +656,58 @@ test "$CODE_REDELIVER" = "409"
 CODE_SALES_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/sales/orders" -H "Authorization: Bearer $TOKEN_E")"
 echo "employee sales orders => http $CODE_SALES_EMP (expect 403)"
 test "$CODE_SALES_EMP" = "403"
+
+say "P1 module: M9 training (SOP publish + attendance + auto summary)"
+SBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"doc_code":"SMOKE-SOP-"+sys.argv[1],"title":"冒烟操作规范","category":"测试","content":"步骤一"}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/training/sop" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-sop-$SUFFIX" -d "$SBODY" > "$TMP/sop.json"
+SID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/sop.json")"
+curl -sf -X POST "$BASE/api/v1/training/sop/$SID/publish" -H "$AUTH" > "$TMP/sop_pub.json"
+python - "$TMP/sop_pub.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("sop publish:", d["status"], d["effective_on"])
+assert d["status"]=="published" and d["effective_on"] is not None
+PY
+CODE_SOP_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/training/sop/$SID/publish" -H "$AUTH")"
+echo "duplicate sop publish => http $CODE_SOP_DUP (expect 409)"
+test "$CODE_SOP_DUP" = "409"
+TRBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"title":"冒烟培训场次","duration_min":30,"pass_score":60}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/training/sessions" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-tr-session-$SUFFIX" -d "$TRBODY" > "$TMP/tr_session.json"
+TRID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/tr_session.json")"
+curl -sf -X POST "$BASE/api/v1/training/sessions/$TRID/attendances" -H "$AUTH" -H "Content-Type: application/json" -d '{"user_id":1,"status":"present","score":85}' > "$TMP/tr_att.json"
+python - "$TMP/tr_att.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("attendance:", d["user_name"], d["status"], d["score"])
+assert d["status"]=="present" and d["score"]==85
+PY
+CODE_ATT_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/training/sessions/$TRID/attendances" -H "$AUTH" -H "Content-Type: application/json" -d '{"user_id":1,"status":"present"}')"
+echo "duplicate attendance => http $CODE_ATT_DUP (expect 409)"
+test "$CODE_ATT_DUP" = "409"
+curl -sf "$BASE/api/v1/training/sessions" -H "$AUTH" > "$TMP/tr_sessions.json"
+python - "$TMP/tr_sessions.json" "$TRID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+r=[x for x in d if x["id"]==int(sys.argv[2])][0]
+print("session summary: attendees", r["attendees"], "present", r["present"], "passed", r["passed"], "avg", r["avg_score"])
+assert r["attendees"]==1 and r["present"]==1 and r["passed"]==1 and r["avg_score"]==85
+PY
+curl -sf "$BASE/api/v1/training/stats" -H "$AUTH" > "$TMP/tr_stats.json"
+python - "$TMP/tr_stats.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("training stats:", d)
+assert d["sop_count"]>=1 and d["published_sop"]>=1 and d["session_count"]>=1 and d["attendees"]>=1
+assert d["present_rate"] is not None and d["pass_rate"] is not None
+PY
+CODE_TRAIN_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/training/sessions" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee training sessions => http $CODE_TRAIN_EMP (expect 403)"
+test "$CODE_TRAIN_EMP" = "403"

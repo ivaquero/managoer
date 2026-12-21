@@ -449,6 +449,58 @@ func (c apiClient) IssueProcessingBatch(id int64, req dto.CreateProcessingIssueR
 	return out, err
 }
 
+func (c apiClient) SOPDocuments() ([]dto.SOPDocumentDTO, error) {
+	var out []dto.SOPDocumentDTO
+	err := c.do(http.MethodGet, "/api/v1/training/sop", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateSOPDocument(req dto.CreateSOPDocumentRequest, idemKey string) (dto.SOPDocumentDTO, error) {
+	var out dto.SOPDocumentDTO
+	err := c.do(http.MethodPost, "/api/v1/training/sop", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) PublishSOPDocument(id int64) (dto.SOPDocumentDTO, error) {
+	var out dto.SOPDocumentDTO
+	err := c.do(http.MethodPost, "/api/v1/training/sop/"+strconv.FormatInt(id, 10)+"/publish", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) TrainingSessions() ([]dto.TrainingSessionDTO, error) {
+	var out []dto.TrainingSessionDTO
+	err := c.do(http.MethodGet, "/api/v1/training/sessions", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateTrainingSession(req dto.CreateTrainingSessionRequest, idemKey string) (dto.TrainingSessionDTO, error) {
+	var out dto.TrainingSessionDTO
+	err := c.do(http.MethodPost, "/api/v1/training/sessions", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) TrainingAttendances(sessionID int64) ([]dto.TrainingAttendanceDTO, error) {
+	var out []dto.TrainingAttendanceDTO
+	path := "/api/v1/training/attendances"
+	if sessionID > 0 {
+		path += "?session_id=" + strconv.FormatInt(sessionID, 10)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) RecordAttendance(sessionID int64, req dto.CreateTrainingAttendanceRequest, idemKey string) (dto.TrainingAttendanceDTO, error) {
+	var out dto.TrainingAttendanceDTO
+	err := c.do(http.MethodPost, "/api/v1/training/sessions/"+strconv.FormatInt(sessionID, 10)+"/attendances", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) TrainingStats() (dto.TrainingStats, error) {
+	var out dto.TrainingStats
+	err := c.do(http.MethodGet, "/api/v1/training/stats", nil, &out, "")
+	return out, err
+}
+
 func (c apiClient) TrialBatches() ([]dto.TrialBatchDTO, error) {
 	var out []dto.TrialBatchDTO
 	err := c.do(http.MethodGet, "/api/v1/trial/batches", nil, &out, "")
