@@ -89,6 +89,13 @@ type app struct {
 	trainAtts     *ui.Signal[[]dto.TrainingAttendanceDTO]
 	trainStats    *ui.Signal[*dto.TrainingStats]
 
+	// M10 人员与纪律
+	duties       *ui.Signal[[]dto.StaffDutyDTO]
+	handovers    *ui.Signal[[]dto.StaffHandoverDTO]
+	warnings     *ui.Signal[[]dto.DisciplineWarningDTO]
+	improvements *ui.Signal[[]dto.ImprovementPlanDTO]
+	peopleStats  *ui.Signal[*dto.PeopleStats]
+
 	// 登录表单
 	loginUser  *ui.Signal[string]
 	loginPass  *ui.Signal[string]
@@ -172,6 +179,24 @@ type app struct {
 	taSession  *ui.Signal[string]
 	taUser     *ui.Signal[string]
 	taScore    *ui.Signal[string]
+
+	// M10 表单
+	pdUser     *ui.Signal[string]
+	pdPost     *ui.Signal[string]
+	pdDuty     *ui.Signal[string]
+	pdBackup   *ui.Signal[string]
+	phTitle    *ui.Signal[string]
+	phFrom     *ui.Signal[string]
+	phTo       *ui.Signal[string]
+	phItems    *ui.Signal[string]
+	pwNo       *ui.Signal[string]
+	pwUser     *ui.Signal[string]
+	pwLevel    *ui.Signal[string]
+	pwReason   *ui.Signal[string]
+	pwEvidence *ui.Signal[string]
+	piWarning  *ui.Signal[string]
+	piGoal     *ui.Signal[string]
+	piEnd      *ui.Signal[string]
 
 	// 任务表单
 	tfPlan     *ui.Signal[string]
@@ -282,6 +307,12 @@ func newApp(baseURL string, offline bool) *app {
 		trainAtts:     ui.NewSignalFunc([]dto.TrainingAttendanceDTO(nil), nil),
 		trainStats:    ui.NewSignal[*dto.TrainingStats](nil),
 
+		duties:       ui.NewSignalFunc([]dto.StaffDutyDTO(nil), nil),
+		handovers:    ui.NewSignalFunc([]dto.StaffHandoverDTO(nil), nil),
+		warnings:     ui.NewSignalFunc([]dto.DisciplineWarningDTO(nil), nil),
+		improvements: ui.NewSignalFunc([]dto.ImprovementPlanDTO(nil), nil),
+		peopleStats:  ui.NewSignal[*dto.PeopleStats](nil),
+
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
 		loginError: ui.NewSignal(""),
@@ -357,6 +388,23 @@ func newApp(baseURL string, offline bool) *app {
 		taSession:  ui.NewSignal(""),
 		taUser:     ui.NewSignal(""),
 		taScore:    ui.NewSignal(""),
+
+		pdUser:     ui.NewSignal(""),
+		pdPost:     ui.NewSignal(""),
+		pdDuty:     ui.NewSignal(""),
+		pdBackup:   ui.NewSignal(""),
+		phTitle:    ui.NewSignal(""),
+		phFrom:     ui.NewSignal(""),
+		phTo:       ui.NewSignal(""),
+		phItems:    ui.NewSignal(""),
+		pwNo:       ui.NewSignal(""),
+		pwUser:     ui.NewSignal(""),
+		pwLevel:    ui.NewSignal("written"),
+		pwReason:   ui.NewSignal(""),
+		pwEvidence: ui.NewSignal(""),
+		piWarning:  ui.NewSignal(""),
+		piGoal:     ui.NewSignal(""),
+		piEnd:      ui.NewSignal(now.AddDate(0, 0, 14).Format("2006-01-02")),
 
 		tfPlan:     ui.NewSignal(""),
 		tfTitle:    ui.NewSignal(""),
@@ -511,6 +559,14 @@ func (a *app) logout() {
 	a.tsTitle.Set("")
 	a.trTitle.Set("")
 	a.taScore.Set("")
+	a.pdPost.Set("")
+	a.pdDuty.Set("")
+	a.phTitle.Set("")
+	a.phItems.Set("")
+	a.pwNo.Set("")
+	a.pwReason.Set("")
+	a.pwEvidence.Set("")
+	a.piGoal.Set("")
 	a.tbCode.Set("")
 	a.tbTitle.Set("")
 	a.pfEditing.Set("")
@@ -532,6 +588,11 @@ func (a *app) logout() {
 	a.trainSessions.Set(nil)
 	a.trainAtts.Set(nil)
 	a.trainStats.Set(nil)
+	a.duties.Set(nil)
+	a.handovers.Set(nil)
+	a.warnings.Set(nil)
+	a.improvements.Set(nil)
+	a.peopleStats.Set(nil)
 	a.notice.Set("")
 	a.page.Set("demands")
 }
@@ -596,6 +657,7 @@ func (a *app) reloadAsync() {
 	canTrial := a.can("trial:view")
 	canSales := a.can("sales:view")
 	canTraining := a.can("training:view")
+	canPeople := a.can("people:view")
 	cl := a.client
 	go func() {
 		var (
@@ -673,6 +735,11 @@ func (a *app) reloadAsync() {
 		var trainSessions []dto.TrainingSessionDTO
 		var trainAtts []dto.TrainingAttendanceDTO
 		var trainStats dto.TrainingStats
+		var duties []dto.StaffDutyDTO
+		var handovers []dto.StaffHandoverDTO
+		var warnings []dto.DisciplineWarningDTO
+		var improvements []dto.ImprovementPlanDTO
+		var peopleStats dto.PeopleStats
 		if canInventory {
 			if invBatches, err = cl.InventoryBatches(""); err != nil {
 				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
@@ -724,6 +791,28 @@ func (a *app) reloadAsync() {
 			}
 			if trainStats, err = cl.TrainingStats(); err != nil {
 				c.Post(func() { a.setNotice("加载培训汇总失败："+err.Error(), true) })
+				return
+			}
+		}
+		if canPeople {
+			if duties, err = cl.StaffDuties(); err != nil {
+				c.Post(func() { a.setNotice("加载岗位职责失败："+err.Error(), true) })
+				return
+			}
+			if handovers, err = cl.StaffHandovers(); err != nil {
+				c.Post(func() { a.setNotice("加载交接清单失败："+err.Error(), true) })
+				return
+			}
+			if warnings, err = cl.DisciplineWarnings(); err != nil {
+				c.Post(func() { a.setNotice("加载警告留痕失败："+err.Error(), true) })
+				return
+			}
+			if improvements, err = cl.ImprovementPlans(); err != nil {
+				c.Post(func() { a.setNotice("加载改进期失败："+err.Error(), true) })
+				return
+			}
+			if peopleStats, err = cl.PeopleStats(); err != nil {
+				c.Post(func() { a.setNotice("加载人员汇总失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -786,6 +875,29 @@ func (a *app) reloadAsync() {
 				}
 				if a.taUser.Peek() == "" && len(users) > 0 {
 					a.taUser.Set(strconv.FormatInt(users[0].ID, 10))
+				}
+			}
+			if canPeople {
+				a.duties.Set(duties)
+				a.handovers.Set(handovers)
+				a.warnings.Set(warnings)
+				a.improvements.Set(improvements)
+				ps := peopleStats
+				a.peopleStats.Set(&ps)
+				if a.pdUser.Peek() == "" && len(users) > 0 {
+					a.pdUser.Set(strconv.FormatInt(users[0].ID, 10))
+				}
+				if a.phFrom.Peek() == "" && len(users) > 0 {
+					a.phFrom.Set(strconv.FormatInt(users[0].ID, 10))
+				}
+				if a.phTo.Peek() == "" && len(users) > 1 {
+					a.phTo.Set(strconv.FormatInt(users[1].ID, 10))
+				}
+				if a.pwUser.Peek() == "" && len(users) > 0 {
+					a.pwUser.Set(strconv.FormatInt(users[0].ID, 10))
+				}
+				if a.piWarning.Peek() == "" && len(warnings) > 0 {
+					a.piWarning.Set(strconv.FormatInt(warnings[0].ID, 10))
 				}
 			}
 			if a.soCustomer.Peek() == "" && len(salesCustomers) > 0 {

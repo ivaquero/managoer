@@ -711,3 +711,110 @@ PY
 CODE_TRAIN_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/training/sessions" -H "Authorization: Bearer $TOKEN_E")"
 echo "employee training sessions => http $CODE_TRAIN_EMP (expect 403)"
 test "$CODE_TRAIN_EMP" = "403"
+
+say "P1 module: M10 people & discipline (duty/A-B, handover, warning evidence, improvement)"
+PD_BODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"user_id":3,"post":"冒烟岗位-"+sys.argv[1],"duty":"巡查与批次记录","backup_user_id":4}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/people/duties" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-duty-$SUFFIX" -d "$PD_BODY" > "$TMP/pd.json"
+python - "$TMP/pd.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("duty:", d["post"], "A:", d["user_name"], "B:", d["backup_user_name"])
+assert d["user_name"]!="" and d["backup_user_name"]!="" and d["post"].startswith("冒烟岗位-")
+PY
+CODE_DUTY_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/people/duties" -H "$AUTH" -H "Content-Type: application/json" -d "$PD_BODY")"
+echo "duplicate duty => http $CODE_DUTY_DUP (expect 409)"
+test "$CODE_DUTY_DUP" = "409"
+
+PH_BODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"title":"冒烟交接-"+sys.argv[1],"from_user_id":3,"to_user_id":4,"items":"待采收批次；整改照片"}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/people/handovers" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-ho-$SUFFIX" -d "$PH_BODY" > "$TMP/ph.json"
+PHID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/ph.json")"
+curl -sf -X POST "$BASE/api/v1/people/handovers/$PHID/confirm" -H "$AUTH" > "$TMP/ph_conf.json"
+python - "$TMP/ph_conf.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("handover confirm:", d["from_user_name"], "->", d["to_user_name"], d["status"])
+assert d["status"]=="confirmed" and d["confirmed_at"] is not None
+PY
+CODE_HO_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/people/handovers/$PHID/confirm" -H "$AUTH")"
+echo "duplicate handover confirm => http $CODE_HO_DUP (expect 409)"
+test "$CODE_HO_DUP" = "409"
+
+PW_BODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"warning_no":"W-SMOKE-"+sys.argv[1],"user_id":3,"level":"written","reason":"冒烟事由：批次登记缺失","evidence":["现场复核记录","批次台账缺失 1 条"]}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/people/warnings" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-warn-$SUFFIX" -d "$PW_BODY" > "$TMP/pw.json"
+PWID="$(python - "$TMP/pw.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("warning:", d["warning_no"], d["level"], "evidence", len(d["evidence"]), d["status"])
+assert d["status"]=="issued" and len(d["evidence"])==2 and d["user_name"]!=""
+print(d["id"])
+PY
+)"
+PWID="$(echo "$PWID" | tail -1)"
+CODE_WARN_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/people/warnings" -H "$AUTH" -H "Content-Type: application/json" -d "$PW_BODY")"
+echo "duplicate warning_no => http $CODE_WARN_DUP (expect 409)"
+test "$CODE_WARN_DUP" = "409"
+curl -sf -X POST "$BASE/api/v1/people/warnings/$PWID/acknowledge" -H "$AUTH" > "$TMP/pw_ack.json"
+python - "$TMP/pw_ack.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("warning acknowledged:", d["status"], d["acknowledged_at"] is not None)
+assert d["status"]=="acknowledged" and d["acknowledged_at"] is not None
+PY
+CODE_ACK_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/people/warnings/$PWID/acknowledge" -H "$AUTH")"
+echo "duplicate acknowledge => http $CODE_ACK_DUP (expect 409)"
+test "$CODE_ACK_DUP" = "409"
+
+PI_BODY="$(python <<'PY'
+import json,datetime
+print(json.dumps({"goal":"两周内按批次完整登记","end_on":(datetime.date.today()+datetime.timedelta(days=14)).isoformat()}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/people/warnings/$PWID/improvements" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-imp-$SUFFIX" -d "$PI_BODY" > "$TMP/pi.json"
+PIID="$(python - "$TMP/pi.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("improvement started:", d["warning_no"], d["result"], "end", d["end_on"])
+assert d["result"]=="ongoing" and d["user_name"]!=""
+print(d["id"])
+PY
+)"
+PIID="$(echo "$PIID" | tail -1)"
+CODE_IMP_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/people/warnings/$PWID/improvements" -H "$AUTH" -H "Content-Type: application/json" -d "$PI_BODY")"
+echo "duplicate ongoing improvement => http $CODE_IMP_DUP (expect 409)"
+test "$CODE_IMP_DUP" = "409"
+curl -sf -X POST "$BASE/api/v1/people/improvements/$PIID/review" -H "$AUTH" -H "Content-Type: application/json" -d '{"result":"passed","review_note":"复查记录完整","evidence":["复查记录 5 批次均完整"]}' > "$TMP/pi_rev.json"
+python - "$TMP/pi_rev.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("improvement reviewed:", d["result"], "reviewed_at", d["reviewed_at"] is not None, "evidence", len(d["evidence"]))
+assert d["result"]=="passed" and d["reviewed_at"] is not None and len(d["evidence"])==1
+PY
+CODE_REV_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/people/improvements/$PIID/review" -H "$AUTH" -H "Content-Type: application/json" -d '{"result":"failed"}')"
+echo "duplicate improvement review => http $CODE_REV_DUP (expect 409)"
+test "$CODE_REV_DUP" = "409"
+
+curl -sf "$BASE/api/v1/people/stats" -H "$AUTH" > "$TMP/people_stats.json"
+python - "$TMP/people_stats.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("people stats:", d)
+assert d["duty_count"]>=1 and d["handover_total"]>=1 and d["warning_count"]>=1 and d["improvement_closed"]>=1
+PY
+CODE_PEOPLE_EMP="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/people/duties" -H "Authorization: Bearer $TOKEN_E")"
+echo "employee people duties => http $CODE_PEOPLE_EMP (expect 403)"
+test "$CODE_PEOPLE_EMP" = "403"
+CODE_PEOPLE_WORKER="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/people/warnings" -H "Authorization: Bearer $TOKEN_W")"
+echo "worker people warnings => http $CODE_PEOPLE_WORKER (expect 403)"
+test "$CODE_PEOPLE_WORKER" = "403"

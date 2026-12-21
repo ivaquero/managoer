@@ -501,6 +501,78 @@ func (c apiClient) TrainingStats() (dto.TrainingStats, error) {
 	return out, err
 }
 
+func (c apiClient) StaffDuties() ([]dto.StaffDutyDTO, error) {
+	var out []dto.StaffDutyDTO
+	err := c.do(http.MethodGet, "/api/v1/people/duties", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateStaffDuty(req dto.CreateStaffDutyRequest, idemKey string) (dto.StaffDutyDTO, error) {
+	var out dto.StaffDutyDTO
+	err := c.do(http.MethodPost, "/api/v1/people/duties", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) StaffHandovers() ([]dto.StaffHandoverDTO, error) {
+	var out []dto.StaffHandoverDTO
+	err := c.do(http.MethodGet, "/api/v1/people/handovers", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateStaffHandover(req dto.CreateStaffHandoverRequest, idemKey string) (dto.StaffHandoverDTO, error) {
+	var out dto.StaffHandoverDTO
+	err := c.do(http.MethodPost, "/api/v1/people/handovers", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) ConfirmStaffHandover(id int64) (dto.StaffHandoverDTO, error) {
+	var out dto.StaffHandoverDTO
+	err := c.do(http.MethodPost, "/api/v1/people/handovers/"+strconv.FormatInt(id, 10)+"/confirm", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) DisciplineWarnings() ([]dto.DisciplineWarningDTO, error) {
+	var out []dto.DisciplineWarningDTO
+	err := c.do(http.MethodGet, "/api/v1/people/warnings", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) CreateDisciplineWarning(req dto.CreateDisciplineWarningRequest, idemKey string) (dto.DisciplineWarningDTO, error) {
+	var out dto.DisciplineWarningDTO
+	err := c.do(http.MethodPost, "/api/v1/people/warnings", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) AcknowledgeDisciplineWarning(id int64) (dto.DisciplineWarningDTO, error) {
+	var out dto.DisciplineWarningDTO
+	err := c.do(http.MethodPost, "/api/v1/people/warnings/"+strconv.FormatInt(id, 10)+"/acknowledge", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) ImprovementPlans() ([]dto.ImprovementPlanDTO, error) {
+	var out []dto.ImprovementPlanDTO
+	err := c.do(http.MethodGet, "/api/v1/people/improvements", nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) StartImprovement(warningID int64, req dto.StartImprovementRequest, idemKey string) (dto.ImprovementPlanDTO, error) {
+	var out dto.ImprovementPlanDTO
+	err := c.do(http.MethodPost, "/api/v1/people/warnings/"+strconv.FormatInt(warningID, 10)+"/improvements", req, &out, idemKey)
+	return out, err
+}
+
+func (c apiClient) ReviewImprovement(id int64, req dto.ReviewImprovementRequest) (dto.ImprovementPlanDTO, error) {
+	var out dto.ImprovementPlanDTO
+	err := c.do(http.MethodPost, "/api/v1/people/improvements/"+strconv.FormatInt(id, 10)+"/review", req, &out, "")
+	return out, err
+}
+
+func (c apiClient) PeopleStats() (dto.PeopleStats, error) {
+	var out dto.PeopleStats
+	err := c.do(http.MethodGet, "/api/v1/people/stats", nil, &out, "")
+	return out, err
+}
+
 func (c apiClient) TrialBatches() ([]dto.TrialBatchDTO, error) {
 	var out []dto.TrialBatchDTO
 	err := c.do(http.MethodGet, "/api/v1/trial/batches", nil, &out, "")

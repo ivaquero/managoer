@@ -900,3 +900,130 @@ type TrainingStats struct {
 	PresentRate  *float64 `json:"present_rate,omitempty"`
 	PassRate     *float64 `json:"pass_rate,omitempty"`
 }
+
+// ===== M10 人员与纪律（P1，只留痕不自动清退）=====
+
+// StaffDutyDTO 是岗位职责与 A/B 角：UserID 为 A 角（主责），BackupUserID 为 B 角（备份）。
+type StaffDutyDTO struct {
+	ID             int64      `json:"id"`
+	UserID         int64      `json:"user_id"`
+	UserName       string     `json:"user_name"`
+	Post           string     `json:"post"`
+	Duty           string     `json:"duty"`
+	BackupUserID   *int64     `json:"backup_user_id,omitempty"`
+	BackupUserName string     `json:"backup_user_name,omitempty"`
+	EffectiveOn    *time.Time `json:"effective_on,omitempty"`
+	Note           string     `json:"note"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
+// CreateStaffDutyRequest 新建岗位职责，B 角可留空并在后续补录。
+type CreateStaffDutyRequest struct {
+	UserID       int64  `json:"user_id"`
+	Post         string `json:"post"`
+	Duty         string `json:"duty,omitempty"`
+	BackupUserID *int64 `json:"backup_user_id,omitempty"`
+	EffectiveOn  string `json:"effective_on,omitempty"`
+	Note         string `json:"note,omitempty"`
+}
+
+// StaffHandoverDTO 是交接清单：pending → confirmed。
+type StaffHandoverDTO struct {
+	ID           int64      `json:"id"`
+	Title        string     `json:"title"`
+	FromUserID   int64      `json:"from_user_id"`
+	FromUserName string     `json:"from_user_name"`
+	ToUserID     int64      `json:"to_user_id"`
+	ToUserName   string     `json:"to_user_name"`
+	HandoverOn   time.Time  `json:"handover_on"`
+	Items        string     `json:"items"`
+	Status       string     `json:"status"`
+	ConfirmedAt  *time.Time `json:"confirmed_at,omitempty"`
+	Note         string     `json:"note"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+// CreateStaffHandoverRequest 新建交接清单，交出人与接收人不可相同。
+type CreateStaffHandoverRequest struct {
+	Title      string `json:"title"`
+	FromUserID int64  `json:"from_user_id"`
+	ToUserID   int64  `json:"to_user_id"`
+	HandoverOn string `json:"handover_on,omitempty"`
+	Items      string `json:"items,omitempty"`
+	Note       string `json:"note,omitempty"`
+}
+
+// DisciplineWarningDTO 是书面/口头警告，evidence 为证据链条目；issued → acknowledged。
+type DisciplineWarningDTO struct {
+	ID             int64      `json:"id"`
+	WarningNo      string     `json:"warning_no"`
+	UserID         int64      `json:"user_id"`
+	UserName       string     `json:"user_name"`
+	Level          string     `json:"level"` // verbal / written
+	Reason         string     `json:"reason"`
+	OccurredOn     time.Time  `json:"occurred_on"`
+	Evidence       []string   `json:"evidence"`
+	Status         string     `json:"status"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+	Note           string     `json:"note"`
+	IssuedBy       *int64     `json:"issued_by,omitempty"`
+	IssuerName     string     `json:"issuer_name,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
+// CreateDisciplineWarningRequest 新建警告留痕，证据条目上限 9 条。
+type CreateDisciplineWarningRequest struct {
+	WarningNo  string   `json:"warning_no"`
+	UserID     int64    `json:"user_id"`
+	Level      string   `json:"level,omitempty"` // verbal / written
+	Reason     string   `json:"reason"`
+	OccurredOn string   `json:"occurred_on,omitempty"`
+	Evidence   []string `json:"evidence,omitempty"`
+	Note       string   `json:"note,omitempty"`
+}
+
+// ImprovementPlanDTO 是改进期：ongoing → passed / failed，只留痕不触发人事动作。
+type ImprovementPlanDTO struct {
+	ID         int64      `json:"id"`
+	WarningID  int64      `json:"warning_id"`
+	WarningNo  string     `json:"warning_no"`
+	UserID     int64      `json:"user_id"`
+	UserName   string     `json:"user_name"`
+	Goal       string     `json:"goal"`
+	StartOn    time.Time  `json:"start_on"`
+	EndOn      time.Time  `json:"end_on"`
+	Result     string     `json:"result"` // ongoing / passed / failed
+	ReviewedAt *time.Time `json:"reviewed_at,omitempty"`
+	ReviewNote string     `json:"review_note"`
+	Evidence   []string   `json:"evidence"`
+	Note       string     `json:"note"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// StartImprovementRequest 为警告启动改进期；同一警告同时只允许一个进行中的改进期。
+type StartImprovementRequest struct {
+	Goal    string `json:"goal"`
+	StartOn string `json:"start_on,omitempty"`
+	EndOn   string `json:"end_on"`
+	Note    string `json:"note,omitempty"`
+}
+
+// ReviewImprovementRequest 复查改进期结论：passed / failed（仅 ongoing 可复查）。
+type ReviewImprovementRequest struct {
+	Result     string   `json:"result"`
+	ReviewNote string   `json:"review_note,omitempty"`
+	Evidence   []string `json:"evidence,omitempty"`
+}
+
+// PeopleStats 是人员与纪律汇总，全部为留痕计数，不含自动处置。
+type PeopleStats struct {
+	DutyCount           int `json:"duty_count"`
+	BackupCovered       int `json:"backup_covered"`
+	HandoverTotal       int `json:"handover_total"`
+	HandoverPending     int `json:"handover_pending"`
+	WarningCount        int `json:"warning_count"`
+	WarningAcknowledged int `json:"warning_acknowledged"`
+	ImprovementOngoing  int `json:"improvement_ongoing"`
+	ImprovementClosed   int `json:"improvement_closed"`
+	ImprovementPassed   int `json:"improvement_passed"`
+}

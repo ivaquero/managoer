@@ -74,11 +74,13 @@ const (
 	PermSalesManage      = "sales:manage"
 	PermTrainingView     = "training:view"
 	PermTrainingManage   = "training:manage"
+	PermPeopleView       = "people:view"
+	PermPeopleManage     = "people:manage"
 )
 
 var rolePerms = map[string]map[string]bool{
 	RoleBoss:       allPerms(),
-	RoleSupervisor: {PermPlatformRead: true, PermDemandView: true, PermDemandManage: true, PermPlanView: true, PermPlanManage: true, PermTaskView: true, PermTaskCreate: true, PermTaskExecute: true, PermExecView: true, PermExecCreate: true, PermExecManage: true, PermInspectView: true, PermInspectManage: true, PermRectView: true, PermRectManage: true, PermRectRectify: true, PermRectReview: true, PermRectEscalate: true, PermDashboardView: true, PermInventoryView: true, PermInventoryManage: true, PermProcessingView: true, PermProcessingManage: true, PermTrialView: true, PermTrialManage: true, PermSalesView: true, PermSalesManage: true, PermTrainingView: true, PermTrainingManage: true},
+	RoleSupervisor: {PermPlatformRead: true, PermDemandView: true, PermDemandManage: true, PermPlanView: true, PermPlanManage: true, PermTaskView: true, PermTaskCreate: true, PermTaskExecute: true, PermExecView: true, PermExecCreate: true, PermExecManage: true, PermInspectView: true, PermInspectManage: true, PermRectView: true, PermRectManage: true, PermRectRectify: true, PermRectReview: true, PermRectEscalate: true, PermDashboardView: true, PermInventoryView: true, PermInventoryManage: true, PermProcessingView: true, PermProcessingManage: true, PermTrialView: true, PermTrialManage: true, PermSalesView: true, PermSalesManage: true, PermTrainingView: true, PermTrainingManage: true, PermPeopleView: true, PermPeopleManage: true},
 	RoleWorker:     {PermPlatformRead: true, PermDemandView: true, PermPlanView: true, PermTaskView: true, PermTaskExecute: true, PermExecView: true, PermExecCreate: true, PermInspectView: true, PermRectView: true, PermRectRectify: true, PermDashboardView: true, PermTrainingView: true},
 	RoleInspector:  {PermPlatformRead: true, PermDemandView: true, PermPlanView: true, PermTaskView: true, PermExecView: true, PermInspectView: true, PermInspectManage: true, PermRectView: true, PermRectManage: true, PermRectReview: true, PermDashboardView: true, PermTrainingView: true},
 	RoleWarehouse:  {PermPlatformRead: true, PermDemandView: true, PermDashboardView: true, PermInventoryView: true, PermInventoryManage: true, PermSalesView: true, PermTrainingView: true},
@@ -100,6 +102,7 @@ func allPerms() map[string]bool {
 		PermTrialView: true, PermTrialManage: true,
 		PermSalesView: true, PermSalesManage: true,
 		PermTrainingView: true, PermTrainingManage: true,
+		PermPeopleView: true, PermPeopleManage: true,
 	}
 }
 

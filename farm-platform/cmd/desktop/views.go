@@ -112,6 +112,7 @@ func (a *app) shell() {
 				ui.SidebarItem("sales", nil, "销售与配送")
 				ui.SidebarItem("processing", nil, "加工管理")
 				ui.SidebarItem("training", nil, "知识与培训")
+				ui.SidebarItem("people", nil, "人员与纪律")
 				ui.SidebarItem("trial", nil, "试种评估")
 			})
 		}).Label("功能导航").Style(s.Of(s.Width(200), s.Height(s.Fill), s.Shrink(0),
@@ -141,6 +142,8 @@ func (a *app) shell() {
 						a.processingPage()
 					case "training":
 						a.trainingPage()
+					case "people":
+						a.peoplePage()
 					case "trial":
 						a.trialPage()
 					default:

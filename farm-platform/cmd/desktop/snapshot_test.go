@@ -218,6 +218,33 @@ func TestSnapshots(t *testing.T) {
 	}
 	save("14-training", th)
 	th.Close()
+
+	// M10 人员与纪律：岗位职责与 A/B 角、交接清单、警告证据链、改进期复查。
+	p := fixtureApp()
+	p.perms.Set(append(p.perms.Peek(), "people:view", "people:manage"))
+	p.duties.Set([]dto.StaffDutyDTO{
+		{ID: 1, UserID: 3, UserName: "阿明", Post: "叶菜区责任人", Duty: "A 区叶菜日常巡查、采收与批次记录", BackupUserID: ptrInt64Local(4), BackupUserName: "小周", EffectiveOn: ptrTimeLocal(time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)), Note: "以周计划地块分工为准"},
+		{ID: 2, UserID: 4, UserName: "小周", Post: "质量检查员", Duty: "采收前质量抽检、整改跟进与销项确认", BackupUserID: ptrInt64Local(2), BackupUserName: "林主管", EffectiveOn: ptrTimeLocal(time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC))},
+	})
+	p.handovers.Set([]dto.StaffHandoverDTO{
+		{ID: 1, Title: "检查整改交接", FromUserID: 4, FromUserName: "小周", ToUserID: 3, ToUserName: "阿明", HandoverOn: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), Items: "整改待复核 2 条\n检查照片 3 张", Status: "pending", Note: "待接收方逐项确认"},
+		{ID: 2, Title: "周末值班交接", FromUserID: 3, FromUserName: "阿明", ToUserID: 4, ToUserName: "小周", HandoverOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Items: "未采收批次：上海青 A2 区待采收\n农资：叶面肥 2 袋", Status: "confirmed", ConfirmedAt: ptrTimeLocal(time.Date(2026, 12, 20, 17, 0, 0, 0, time.UTC))},
+	})
+	p.warnings.Set([]dto.DisciplineWarningDTO{
+		{ID: 1, WarningNo: "W-DEMO-001", UserID: 3, UserName: "阿明", Level: "written", Reason: "未按批次记录采收重量，导致批次追溯不完整", OccurredOn: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), Evidence: []string{"现场复核记录（称重单据缺失）", "当日采收批次登记缺 1 条"}, Status: "acknowledged", AcknowledgedAt: ptrTimeLocal(time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)), Note: "已当面告知，纳入改进期跟踪", IssuerName: "林主管"},
+		{ID: 2, WarningNo: "W-DEMO-002", UserID: 6, UserName: "何师傅", Level: "verbal", Reason: "加工领用未当班登记，库存流水滞后", OccurredOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Evidence: []string{"领用台账核对记录：2 批次滞后一日"}, Status: "issued", Note: "口头提醒并留痕，待当事人确认知悉", IssuerName: "林主管"},
+	})
+	p.improvements.Set([]dto.ImprovementPlanDTO{
+		{ID: 1, WarningID: 1, WarningNo: "W-DEMO-001", UserID: 3, UserName: "阿明", Goal: "一周内每批次完整登记采收重量与批次号", StartOn: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC), EndOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Result: "passed", ReviewedAt: ptrTimeLocal(time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC)), ReviewNote: "复查一周采收记录完整，批次称重齐全", Evidence: []string{"复查 5 批次记录均完整"}},
+		{ID: 2, WarningID: 2, WarningNo: "W-DEMO-002", UserID: 6, UserName: "何师傅", Goal: "连续两周当班登记加工领用并补齐台账", StartOn: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), EndOn: time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC), Result: "ongoing", Note: "口头警告后启动，尚未复查"},
+	})
+	p.peopleStats.Set(&dto.PeopleStats{DutyCount: 2, BackupCovered: 2, HandoverTotal: 2, HandoverPending: 1, WarningCount: 2, WarningAcknowledged: 1, ImprovementOngoing: 1, ImprovementClosed: 1, ImprovementPassed: 1})
+	tp := ui.NewTester(p.root, 1360, 860)
+	if err := tp.Click("人员与纪律"); err != nil {
+		t.Fatal(err)
+	}
+	save("15-people", tp)
+	tp.Close()
 }
 
 func ptrTimeLocal(t time.Time) *time.Time { return &t }
