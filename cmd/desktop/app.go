@@ -114,6 +114,9 @@ type app struct {
 	diningReservations *ui.Signal[[]dto.DiningReservationDTO]
 	diningStats        *ui.Signal[*dto.DiningStats]
 
+	// 运营增强：账号管理列表（含已停用）
+	accounts *ui.Signal[[]dto.User]
+
 	// 运营增强：审计日志
 	auditLogs       *ui.Signal[[]dto.AuditLogDTO]
 	auditFacets     *ui.Signal[*dto.AuditFacets]
@@ -257,6 +260,18 @@ type app struct {
 	drParty    *ui.Signal[string]
 	drTable    *ui.Signal[string]
 	drDeposit  *ui.Signal[string]
+
+	// 运营增强：账号管理表单
+	nuUsername *ui.Signal[string]
+	nuDisplay  *ui.Signal[string]
+	nuRole     *ui.Signal[string]
+	nuPassword *ui.Signal[string]
+	auUser     *ui.Signal[string]
+	auRole     *ui.Signal[string]
+	auPassword *ui.Signal[string]
+	cpOld      *ui.Signal[string]
+	cpNew      *ui.Signal[string]
+	cpConfirm  *ui.Signal[string]
 
 	// 任务表单
 	tfPlan     *ui.Signal[string]
@@ -402,6 +417,8 @@ func newApp(baseURL string, offline bool) *app {
 		auditKeyword:    ui.NewSignal(""),
 		auditExportPath: ui.NewSignal(""),
 
+		accounts: ui.NewSignalFunc([]dto.User(nil), nil),
+
 		loginUser:  ui.NewSignal(""),
 		loginPass:  ui.NewSignal(""),
 		loginError: ui.NewSignal(""),
@@ -521,6 +538,17 @@ func newApp(baseURL string, offline bool) *app {
 		drParty:    ui.NewSignal("2"),
 		drTable:    ui.NewSignal(""),
 		drDeposit:  ui.NewSignal(""),
+
+		nuUsername: ui.NewSignal(""),
+		nuDisplay:  ui.NewSignal(""),
+		nuRole:     ui.NewSignal("worker"),
+		nuPassword: ui.NewSignal(""),
+		auUser:     ui.NewSignal(""),
+		auRole:     ui.NewSignal("supervisor"),
+		auPassword: ui.NewSignal(""),
+		cpOld:      ui.NewSignal(""),
+		cpNew:      ui.NewSignal(""),
+		cpConfirm:  ui.NewSignal(""),
 
 		tfPlan:     ui.NewSignal(""),
 		tfTitle:    ui.NewSignal(""),
@@ -735,6 +763,7 @@ func (a *app) logout() {
 	a.auditTo.Set("")
 	a.auditKeyword.Set("")
 	a.auditExportPath.Set("")
+	a.accounts.Set(nil)
 	a.ddName.Set("")
 	a.ddPrice.Set("")
 	a.ddCost.Set("")
@@ -751,6 +780,16 @@ func (a *app) logout() {
 	a.drTime.Set("")
 	a.drTable.Set("")
 	a.drDeposit.Set("")
+	a.nuUsername.Set("")
+	a.nuDisplay.Set("")
+	a.nuRole.Set("worker")
+	a.nuPassword.Set("")
+	a.auUser.Set("")
+	a.auRole.Set("supervisor")
+	a.auPassword.Set("")
+	a.cpOld.Set("")
+	a.cpNew.Set("")
+	a.cpConfirm.Set("")
 	a.dmDate.Set(time.Now().Format("2006-01-02"))
 	a.dhDate.Set(time.Now().Format("2006-01-02"))
 	a.dpDate.Set(time.Now().Format("2006-01-02"))
@@ -827,6 +866,7 @@ func (a *app) reloadAsync() {
 	canReport := a.can("report:view")
 	canDining := a.can("dining:view")
 	canAudit := a.can("audit:view")
+	canUsers := a.can("user:manage")
 	cl := a.client
 	go func() {
 		var (
@@ -921,6 +961,7 @@ func (a *app) reloadAsync() {
 		var diningStats dto.DiningStats
 		var auditPageData dto.AuditLogPage
 		var auditFacets dto.AuditFacets
+		var accounts []dto.User
 		if canInventory {
 			if invBatches, err = cl.InventoryBatches(""); err != nil {
 				c.Post(func() { a.setNotice("加载库存批次失败："+err.Error(), true) })
@@ -1057,6 +1098,12 @@ func (a *app) reloadAsync() {
 				return
 			}
 		}
+		if canUsers {
+			if accounts, err = cl.UsersAll(); err != nil {
+				c.Post(func() { a.setNotice("加载账号列表失败："+err.Error(), true) })
+				return
+			}
+		}
 		var sum dto.DashboardSummary
 		var breakdown dto.PerformanceBreakdown
 		if canDashboard {
@@ -1190,6 +1237,12 @@ func (a *app) reloadAsync() {
 				a.auditTotal.Set(0)
 				a.auditPages.Set(0)
 				a.auditPage.Set(1)
+			}
+			if canUsers {
+				a.accounts.Set(accounts)
+				a.ensureUserDefaults(accounts)
+			} else {
+				a.accounts.Set(nil)
 			}
 			if a.soCustomer.Peek() == "" && len(salesCustomers) > 0 {
 				a.soCustomer.Set(strconv.FormatInt(salesCustomers[0].ID, 10))

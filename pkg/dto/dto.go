@@ -15,11 +15,39 @@ type APIResponse struct {
 }
 
 type User struct {
-	ID          int64    `json:"id"`
-	Username    string   `json:"username"`
-	DisplayName string   `json:"display_name"`
-	Role        string   `json:"role"`
-	Perms       []string `json:"perms,omitempty"`
+	ID          int64     `json:"id"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+	Active      bool      `json:"active"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+	Perms       []string  `json:"perms,omitempty"`
+}
+
+// CreateUserRequest 是运营增强：新建账号请求。
+type CreateUserRequest struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	Password    string `json:"password"`
+}
+
+// UpdateUserRequest 是账号资料/角色/启停用的可选更新字段。
+type UpdateUserRequest struct {
+	DisplayName *string `json:"display_name"`
+	Role        *string `json:"role"`
+	Active      *bool   `json:"active"`
+}
+
+// ResetPasswordRequest 是管理员重置账号密码请求。
+type ResetPasswordRequest struct {
+	Password string `json:"password"`
+}
+
+// ChangePasswordRequest 是当前登录用户自助修改密码请求。
+type ChangePasswordRequest struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
 }
 
 type LoginRequest struct {

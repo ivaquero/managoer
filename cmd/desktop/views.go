@@ -120,6 +120,7 @@ func (a *app) shell() {
 				ui.SidebarItem("dining", nil, "餐饮休闲")
 			})
 			ui.SidebarSection("运营增强", nil, func() {
+				ui.SidebarItem("users", nil, "账号管理")
 				ui.SidebarItem("audit", nil, "审计日志")
 			})
 		}).Label("功能导航").Style(s.Of(s.Width(200), s.Height(s.Fill), s.Shrink(0),
@@ -157,6 +158,8 @@ func (a *app) shell() {
 						a.reportPage()
 					case "dining":
 						a.diningPage()
+					case "users":
+						a.usersPage()
 					case "audit":
 						a.auditLogsPage()
 					default:

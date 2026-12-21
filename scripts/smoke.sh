@@ -1098,3 +1098,110 @@ test "$CODE_AD_EMP" = "403"
 CODE_AD_WORKER_EXPORT="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/audit-logs/export" -H "Authorization: Bearer $TOKEN_W")"
 echo "worker audit export => http $CODE_AD_WORKER_EXPORT (expect 403)"
 test "$CODE_AD_WORKER_EXPORT" = "403"
+
+say "运营增强：账号管理（新建 / 角色即时生效 / 重置与自助改密 / 停用令牌失效 / 403）"
+SU_USER="smoke_u_$SUFFIX"
+SU_PW1="smoke-pass-1"
+SU_PW2="smoke-pass-2"
+SU_PW3="smoke-pass-3"
+SU_BODY="$(python - "$SU_USER" "$SU_PW1" <<'PY'
+import json,sys
+print(json.dumps({"username":sys.argv[1],"display_name":"冒烟测试员","role":"worker","password":sys.argv[2]}))
+PY
+)"
+SU_CODE="$(curl -s -o "$TMP/su_create.json" -w '%{http_code}' -X POST "$BASE/api/v1/users" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-user-$SUFFIX" -d "$SU_BODY")"
+echo "create user => http $SU_CODE"
+test "$SU_CODE" = "201"
+SU_ID="$(jget "$TMP/su_create.json" 'd["data"]["id"]')"
+python - "$TMP/su_create.json" "$SU_USER" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+assert d["username"]==sys.argv[2] and d["role"]=="worker" and d["active"] is True
+assert "demand:view" in d["perms"] and "user:manage" not in d["perms"]
+assert d["created_at"]
+print("created:", d["id"], d["username"], d["display_name"], d["role"], "active", d["active"])
+PY
+SU_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/users" -H "$AUTH" -H "Content-Type: application/json" -d "$SU_BODY")"
+echo "duplicate username => http $SU_DUP (expect 409)"
+test "$SU_DUP" = "409"
+SU_BADROLE="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/users" -H "$AUTH" -H "Content-Type: application/json" -d "{\"username\":\"smoke_bad_$SUFFIX\",\"display_name\":\"x\",\"role\":\"admin\",\"password\":\"$SU_PW1\"}")"
+SU_BADPW="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/users" -H "$AUTH" -H "Content-Type: application/json" -d "{\"username\":\"smoke_short_$SUFFIX\",\"display_name\":\"x\",\"role\":\"worker\",\"password\":\"short\"}")"
+SU_BADNAME="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/users" -H "$AUTH" -H "Content-Type: application/json" -d '{"username":"bad name","display_name":"x","role":"worker","password":"smoke-pass-1"}')"
+echo "invalid role/password/username => $SU_BADROLE/$SU_BADPW/$SU_BADNAME (expect 400)"
+test "$SU_BADROLE" = "400" && test "$SU_BADPW" = "400" && test "$SU_BADNAME" = "400"
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"$SU_USER\",\"password\":\"$SU_PW1\"}" >"$TMP/su_login.json"
+SU_TOKEN="$(jget "$TMP/su_login.json" 'd["data"]["token"]')"
+SU_AUTH="Authorization: Bearer $SU_TOKEN"
+SU_COCKPIT1="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/reports/cockpit" -H "$SU_AUTH")"
+echo "worker cockpit before role change => http $SU_COCKPIT1 (expect 403)"
+test "$SU_COCKPIT1" = "403"
+curl -sf -X PATCH "$BASE/api/v1/users/$SU_ID" -H "$AUTH" -H "Content-Type: application/json" -d '{"role":"supervisor","display_name":"冒烟主管"}' >"$TMP/su_patch.json"
+python - "$TMP/su_patch.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+assert d["role"]=="supervisor" and d["display_name"]=="冒烟主管" and d["active"] is True
+assert "report:view" in d["perms"]
+print("role updated:", d["display_name"], d["role"], "report:view", "report:view" in d["perms"])
+PY
+SU_COCKPIT2="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/reports/cockpit" -H "$SU_AUTH")"
+echo "same token cockpit after role change => http $SU_COCKPIT2 (expect 200)"
+test "$SU_COCKPIT2" = "200"
+SU_SELF_OFF="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "$BASE/api/v1/users/1" -H "$AUTH" -H "Content-Type: application/json" -d '{"active":false}')"
+SU_SELF_ROLE="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "$BASE/api/v1/users/1" -H "$AUTH" -H "Content-Type: application/json" -d '{"role":"supervisor"}')"
+SU_MISSING="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "$BASE/api/v1/users/99999999" -H "$AUTH" -H "Content-Type: application/json" -d '{"display_name":"x"}')"
+echo "self disable/role => $SU_SELF_OFF/$SU_SELF_ROLE (expect 400), missing => $SU_MISSING (expect 404)"
+test "$SU_SELF_OFF" = "400" && test "$SU_SELF_ROLE" = "400" && test "$SU_MISSING" = "404"
+curl -sf -X POST "$BASE/api/v1/users/$SU_ID/reset-password" -H "$AUTH" -H "Content-Type: application/json" -d "{\"password\":\"$SU_PW2\"}" >"$TMP/su_reset.json"
+python - "$TMP/su_reset.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+assert d["reset"] is True
+print("reset password:", d)
+PY
+SU_LOGIN_OLD="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"$SU_USER\",\"password\":\"$SU_PW1\"}")"
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"$SU_USER\",\"password\":\"$SU_PW2\"}" >"$TMP/su_login2.json"
+SU_TOKEN2="$(jget "$TMP/su_login2.json" 'd["data"]["token"]')"
+echo "login old after reset => http $SU_LOGIN_OLD (expect 401), login new => ok"
+test "$SU_LOGIN_OLD" = "401"
+SU_CP_BAD="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/password" -H "Authorization: Bearer $SU_TOKEN2" -H "Content-Type: application/json" -d "{\"old_password\":\"wrong-old\",\"new_password\":\"$SU_PW3\"}")"
+SU_CP_SAME="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/password" -H "Authorization: Bearer $SU_TOKEN2" -H "Content-Type: application/json" -d "{\"old_password\":\"$SU_PW2\",\"new_password\":\"$SU_PW2\"}")"
+echo "change password wrong-old/same => $SU_CP_BAD/$SU_CP_SAME (expect 400/400)"
+test "$SU_CP_BAD" = "400" && test "$SU_CP_SAME" = "400"
+curl -sf -X POST "$BASE/api/v1/auth/password" -H "Authorization: Bearer $SU_TOKEN2" -H "Content-Type: application/json" -d "{\"old_password\":\"$SU_PW2\",\"new_password\":\"$SU_PW3\"}" >"$TMP/su_cp.json"
+python - "$TMP/su_cp.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+assert d["changed"] is True
+print("changed own password:", d)
+PY
+SU_LOGIN_PW2="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"$SU_USER\",\"password\":\"$SU_PW2\"}")"
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"$SU_USER\",\"password\":\"$SU_PW3\"}" >"$TMP/su_login3.json"
+SU_TOKEN3="$(jget "$TMP/su_login3.json" 'd["data"]["token"]')"
+echo "login old after change => http $SU_LOGIN_PW2 (expect 401), login new => ok"
+test "$SU_LOGIN_PW2" = "401"
+curl -sf -X PATCH "$BASE/api/v1/users/$SU_ID" -H "$AUTH" -H "Content-Type: application/json" -d '{"active":false}' >"$TMP/su_off.json"
+python - "$TMP/su_off.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+assert d["active"] is False
+print("deactivated:", d["username"], "active", d["active"])
+PY
+SU_TOKEN_AFTER="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/reports/cockpit" -H "Authorization: Bearer $SU_TOKEN3")"
+SU_LOGIN_OFF="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"$SU_USER\",\"password\":\"$SU_PW3\"}")"
+echo "deactivated token request / login => $SU_TOKEN_AFTER/$SU_LOGIN_OFF (expect 401/401)"
+test "$SU_TOKEN_AFTER" = "401" && test "$SU_LOGIN_OFF" = "401"
+SU_W_CREATE="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/users" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d "{\"username\":\"smoke_no_$SUFFIX\",\"display_name\":\"x\",\"role\":\"worker\",\"password\":\"$SU_PW1\"}")"
+SU_W_PATCH="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "$BASE/api/v1/users/$SU_ID" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"display_name":"x"}')"
+SU_E_RESET="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/users/$SU_ID/reset-password" -H "Authorization: Bearer $TOKEN_E" -H "Content-Type: application/json" -d "{\"password\":\"$SU_PW1\"}")"
+SU_E_CPW="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/password" -H "Authorization: Bearer $TOKEN_E" -H "Content-Type: application/json" -d '{"old_password":"wrong-old","new_password":"whatever-123"}')"
+echo "worker create/patch => $SU_W_CREATE/$SU_W_PATCH (expect 403/403); employee reset => $SU_E_RESET (expect 403); employee self-change wrong old => $SU_E_CPW (expect 400)"
+test "$SU_W_CREATE" = "403" && test "$SU_W_PATCH" = "403" && test "$SU_E_RESET" = "403" && test "$SU_E_CPW" = "400"
+curl -sf "$BASE/api/v1/audit-logs?action=user.create&q=$SU_USER&page_size=5" -H "$AUTH" >"$TMP/su_audit.json"
+python - "$TMP/su_audit.json" "$SU_PW1" <<'PY'
+import json,sys
+p=json.load(open(sys.argv[1]))["data"]; pw=sys.argv[2]
+assert p["total"]>=1 and len(p["items"])>=1
+assert all(i["action"]=="user.create" for i in p["items"])
+assert pw not in json.dumps(p, ensure_ascii=False), "审计不应记录密码明文"
+print("audit user.create:", p["total"], "no plaintext password")
+PY

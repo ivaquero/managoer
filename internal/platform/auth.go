@@ -80,6 +80,7 @@ const (
 	PermReportManage     = "report:manage"
 	PermDiningView       = "dining:view"
 	PermDiningManage     = "dining:manage"
+	PermUserManage       = "user:manage"
 )
 
 var rolePerms = map[string]map[string]bool{
@@ -109,6 +110,7 @@ func allPerms() map[string]bool {
 		PermPeopleView: true, PermPeopleManage: true,
 		PermReportView: true, PermReportManage: true,
 		PermDiningView: true, PermDiningManage: true,
+		PermUserManage: true,
 	}
 }
 

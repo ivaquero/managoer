@@ -32,6 +32,28 @@ func AuthMiddleware(tm *TokenManager) gin.HandlerFunc {
 	}
 }
 
+// UserGuardMiddleware 用数据库当前状态校验令牌账号：停用/删除立即失效，角色变更即时生效。
+func UserGuardMiddleware(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		cl, ok := CurrentUser(c)
+		if !ok {
+			Fail(c, errs.Unauthorized("未登录"))
+			return
+		}
+		var u User
+		if err := db.Where("deleted_at IS NULL").First(&u, cl.UserID).Error; err != nil || !u.Active {
+			Fail(c, errs.Unauthorized("账号已停用或不存在"))
+			return
+		}
+		if u.Role != cl.Role || u.Username != cl.Username {
+			cl.Role = u.Role
+			cl.Username = u.Username
+			c.Set(ctxUserKey, &cl)
+		}
+		c.Next()
+	}
+}
+
 // CurrentUser 取出当前请求的登录用户。
 func CurrentUser(c *gin.Context) (Claims, bool) {
 	v, ok := c.Get(ctxUserKey)

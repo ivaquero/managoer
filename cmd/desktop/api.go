@@ -124,6 +124,13 @@ func (c apiClient) Users() ([]dto.User, error) {
 	return out, err
 }
 
+// UsersAll 返回全部账号（含已停用），供账号管理页使用（需 user:manage）。
+func (c apiClient) UsersAll() ([]dto.User, error) {
+	var out []dto.User
+	err := c.do(http.MethodGet, "/api/v1/users?include_inactive=1", nil, &out, "")
+	return out, err
+}
+
 func (c apiClient) Plans(week string) (dto.WeeklyPlans, error) {
 	var out dto.WeeklyPlans
 	err := c.do(http.MethodGet, "/api/v1/plans?week="+url.QueryEscape(week), nil, &out, "")
@@ -932,6 +939,34 @@ func (c apiClient) AuditExport(action, entity, userID, from, to, keyword string)
 		}
 	}
 	return name, raw, nil
+}
+
+// ===== 运营增强：账号管理 =====
+
+// CreateUser 新建账号（需 user:manage）；返回创建后的账号资料。
+func (c apiClient) CreateUser(req dto.CreateUserRequest) (dto.User, error) {
+	var out dto.User
+	err := c.do(http.MethodPost, "/api/v1/users", req, &out, "")
+	return out, err
+}
+
+// UpdateUser 修改账号姓名、角色或启停用状态（需 user:manage）。
+func (c apiClient) UpdateUser(id int64, req dto.UpdateUserRequest) (dto.User, error) {
+	var out dto.User
+	err := c.do(http.MethodPatch, "/api/v1/users/"+strconv.FormatInt(id, 10), req, &out, "")
+	return out, err
+}
+
+// ResetUserPassword 管理员重置指定账号密码（需 user:manage）。
+func (c apiClient) ResetUserPassword(id int64, password string) error {
+	return c.do(http.MethodPost, "/api/v1/users/"+strconv.FormatInt(id, 10)+"/reset-password",
+		dto.ResetPasswordRequest{Password: password}, nil, "")
+}
+
+// ChangePassword 当前登录用户自助修改密码。
+func (c apiClient) ChangePassword(oldPassword, newPassword string) error {
+	return c.do(http.MethodPost, "/api/v1/auth/password",
+		dto.ChangePasswordRequest{OldPassword: oldPassword, NewPassword: newPassword}, nil, "")
 }
 
 // streamEvents 建立 SSE 长连接，断线后自动重连，直到 ctx 取消。

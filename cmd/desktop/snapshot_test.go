@@ -349,6 +349,15 @@ func TestSnapshots(t *testing.T) {
 	}
 	save("21-audit", tau)
 	tau.Close()
+
+	// 运营增强 · 账号管理：改密、新建账号、账号维护与账号列表。
+	um := usersFixture("user:manage")
+	tum := ui.NewTester(um.root, 1360, 860)
+	if err := tum.Click("账号管理"); err != nil {
+		t.Fatal(err)
+	}
+	save("22-users", tum)
+	tum.Close()
 }
 
 func ptrTimeLocal(t time.Time) *time.Time { return &t }

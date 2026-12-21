@@ -28,6 +28,10 @@ func (h *Handlers) RegisterRoutes(api *gin.RouterGroup, protected *gin.RouterGro
 
 	protected.GET("/me", h.Me)
 	protected.GET("/users", RequirePerm(PermPlatformRead), h.ListUsers)
+	protected.POST("/users", RequirePerm(PermUserManage), h.CreateUser)
+	protected.PATCH("/users/:id", RequirePerm(PermUserManage), h.UpdateUser)
+	protected.POST("/users/:id/reset-password", RequirePerm(PermUserManage), h.ResetUserPassword)
+	protected.POST("/auth/password", h.ChangePassword)
 	protected.GET("/plots", RequirePerm(PermPlatformRead), h.ListPlots)
 	protected.GET("/varieties", RequirePerm(PermPlatformRead), h.ListVarieties)
 	protected.GET("/events", h.Events)
@@ -82,13 +86,21 @@ func (h *Handlers) Me(c *gin.Context) {
 }
 
 func toUserDTO(u User) dto.User {
-	return dto.User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, Perms: PermsOf(u.Role)}
+	return dto.User{
+		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role,
+		Active: u.Active, CreatedAt: u.CreatedAt, Perms: PermsOf(u.Role),
+	}
 }
 
-// ListUsers 返回可指派用户列表，供任务表单选择责任人。
+// ListUsers 返回可指派用户列表（默认仅启用账号，供任务表单选择责任人）；
+// 账号管理页传 include_inactive=1 时返回全部（含已停用）账号。
 func (h *Handlers) ListUsers(c *gin.Context) {
+	q := h.DB.Order("id ASC")
+	if c.Query("include_inactive") != "1" {
+		q = q.Where("active = TRUE")
+	}
 	var users []User
-	if err := h.DB.Order("id ASC").Find(&users).Error; err != nil {
+	if err := q.Find(&users).Error; err != nil {
 		Fail(c, err)
 		return
 	}

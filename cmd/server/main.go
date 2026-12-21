@@ -71,7 +71,7 @@ func main() {
 	api.Use(platform.IdempotencyMiddleware(db))
 	ph := &platform.Handlers{DB: db, TM: tm, Hub: hub}
 	protected := api.Group("")
-	protected.Use(platform.AuthMiddleware(tm))
+	protected.Use(platform.AuthMiddleware(tm), platform.UserGuardMiddleware(db))
 	ph.RegisterRoutes(api, protected)
 	demand.RegisterRoutes(protected, db, hub)
 	plan.RegisterRoutes(protected, db, hub)
