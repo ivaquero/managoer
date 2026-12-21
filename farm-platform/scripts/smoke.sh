@@ -543,6 +543,47 @@ d=json.load(open(sys.argv[1]))["data"]
 print("processing check:", d["batch_code"], d["check_result"], d["yield_rate"])
 assert d["check_result"]=="passed" and abs(d["yield_rate"]-0.8)<1e-9
 PY
+# M8 领用联动：新建库存批次 → 入库 → 新建加工批次 → 领用自动出库 → 重复领用 409
+IBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"batch_code":"SMOKE-PIB-"+sys.argv[1],"kind":"produce","source":"harvest","name":"领用冒烟库存批次"}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/inventory/batches" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-pib-$SUFFIX" -d "$IBODY" > "$TMP/pi_batch.json"
+PIBID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/pi_batch.json")"
+curl -sf -X POST "$BASE/api/v1/inventory/movements" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-pi-in-$SUFFIX" -d "{\"batch_id\":$PIBID,\"movement_type\":\"in\",\"quantity\":100,\"ref_type\":\"harvest\"}" > /dev/null
+PIBODY="$(python - "$SUFFIX" <<'PY'
+import json,sys
+print(json.dumps({"batch_code":"SMOKE-PI-"+sys.argv[1],"title":"领用联动冒烟批次","input_kg":0,"output_kg":0}))
+PY
+)"
+curl -sf -X POST "$BASE/api/v1/processing/batches" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-pi-$SUFFIX" -d "$PIBODY" > "$TMP/pi_proc.json"
+PIID="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["id"])' "$TMP/pi_proc.json")"
+curl -sf -X POST "$BASE/api/v1/processing/batches/$PIID/issue" -H "$AUTH" -H "Content-Type: application/json" -d "{\"source_batch_id\":$PIBID,\"quantity_kg\":25,\"note\":\"smoke issue\"}" > "$TMP/pi_issued.json"
+python - "$TMP/pi_issued.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("processing issue: issued_kg", d["issued_kg"], "input_kg", d["input_kg"])
+assert d["issued_kg"]==25 and d["input_kg"]==25
+PY
+CODE_PI_DUP="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/processing/batches/$PIID/issue" -H "$AUTH" -H "Content-Type: application/json" -d "{\"source_batch_id\":$PIBID,\"quantity_kg\":5}")"
+echo "duplicate processing issue => http $CODE_PI_DUP (expect 409)"
+test "$CODE_PI_DUP" = "409"
+curl -sf "$BASE/api/v1/processing/issues?batch_id=$PIID" -H "$AUTH" > "$TMP/pi_issues.json"
+python - "$TMP/pi_issues.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("processing issues:", len(d), "movement_id", d[0]["movement_id"] if d else None)
+assert len(d)==1 and d[0]["movement_id"] is not None
+PY
+curl -sf "$BASE/api/v1/inventory/batches" -H "$AUTH" > "$TMP/pi_inv.json"
+python - "$TMP/pi_inv.json" "$PIBID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+r=[b for b in d if b["id"]==int(sys.argv[2])][0]
+print("inventory after processing issue: out",r["out_kg"],"balance",r["balance_kg"])
+assert r["out_kg"]==25 and r["balance_kg"]==75
+PY
 # M11：新建试种批次 → 结论成功
 TBODY="$(python - "$SUFFIX" <<'PY'
 import json,sys

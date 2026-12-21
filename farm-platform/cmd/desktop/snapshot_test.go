@@ -134,6 +134,7 @@ func TestSnapshots(t *testing.T) {
 
 	// P1 模块页面：M6 库存 / M8 加工 / M11 试种。
 	f := fixtureApp()
+	f.perms.Set(append(f.perms.Peek(), "inventory:view", "inventory:manage", "processing:view", "processing:manage", "trial:view", "trial:manage"))
 	f.invBatches.Set([]dto.InventoryBatchDTO{
 		{ID: 1, BatchCode: "B-260101-01", Kind: "produce", VarietyName: "小白菜", Source: "harvest", Unit: "kg", InKg: 100, OutKg: 20, LossKg: 8, BalanceKg: 72},
 		{ID: 2, BatchCode: "B-251228-03", Kind: "input", Name: "生物农药", Source: "purchase", Unit: "kg", InKg: 50, BalanceKg: 50},
@@ -144,8 +145,13 @@ func TestSnapshots(t *testing.T) {
 		{ID: 3, BatchID: 1, MovementType: "out", Quantity: 20, HappenedAt: time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), RefType: "sale", Note: "销售出库"},
 	})
 	f.procBatches.Set([]dto.ProcessingBatchDTO{
-		{ID: 1, BatchCode: "P-260101-01", Title: "小白菜净菜加工", VarietyName: "小白菜", InputKg: 80, OutputKg: 60, YieldRate: 0.75, CheckResult: "passed", Cost: 120, ProducedOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
-		{ID: 2, BatchCode: "P-251230-02", Title: "小白菜腌菜试制", VarietyName: "小白菜", InputKg: 12, OutputKg: 8, YieldRate: 0.6667, CheckResult: "failed", Cost: 45, ProducedOn: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)},
+		{ID: 1, BatchCode: "P-260101-01", Title: "小白菜净菜加工", VarietyName: "小白菜", InputKg: 80, IssuedKg: 80, OutputKg: 60, YieldRate: 0.75, CheckResult: "passed", Cost: 120, ProducedOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+		{ID: 2, BatchCode: "P-251230-02", Title: "小白菜腌菜试制", VarietyName: "小白菜", InputKg: 12, IssuedKg: 12, OutputKg: 8, YieldRate: 0.6667, CheckResult: "failed", Cost: 45, ProducedOn: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)},
+	})
+	mid := int64(22)
+	f.procIssues.Set([]dto.ProcessingIssueDTO{
+		{ID: 1, BatchID: 1, SourceBatchID: 1, BatchCode: "B-260101-01", QuantityKg: 80, HappenedAt: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), MovementID: &mid, Note: "净菜加工领用"},
+		{ID: 2, BatchID: 2, SourceBatchID: 1, BatchCode: "B-260101-01", QuantityKg: 12, HappenedAt: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC), MovementID: nil, Note: "腌菜试制领用"},
 	})
 	f.trialBatches.Set([]dto.TrialBatchDTO{
 		{ID: 1, TrialCode: "T-260101-01", Title: "韭菜试种", VarietyName: "韭菜", YieldKg: 320, Cost: 180, PestScore: 1, MarketScore: 4, ReplantValue: 4, Result: "success"},

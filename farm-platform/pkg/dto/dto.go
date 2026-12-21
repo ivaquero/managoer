@@ -635,6 +635,7 @@ type ProcessingBatchDTO struct {
 	VarietyName   string     `json:"variety_name,omitempty"`
 	SourceBatchID *int64     `json:"source_batch_id,omitempty"`
 	InputKg       float64    `json:"input_kg"`
+	IssuedKg      float64    `json:"issued_kg"` // 已领用总量（Σ processing_issues），与 input_kg 口径一致
 	OutputKg      float64    `json:"output_kg"`
 	YieldRate     float64    `json:"yield_rate"`
 	CheckResult   string     `json:"check_result"`
@@ -664,6 +665,27 @@ type CreateProcessingBatchRequest struct {
 type ProcessingCheckRequest struct {
 	Result string `json:"result"` // passed / failed
 	Note   string `json:"note,omitempty"`
+}
+
+// ProcessingIssueDTO 加工领用记录，movement_id 指向自动生成的库存出库流水。
+type ProcessingIssueDTO struct {
+	ID            int64     `json:"id"`
+	BatchID       int64     `json:"batch_id"`
+	SourceBatchID int64     `json:"source_batch_id"`
+	BatchCode     string    `json:"batch_code,omitempty"`
+	QuantityKg    float64   `json:"quantity_kg"`
+	HappenedAt    time.Time `json:"happened_at"`
+	MovementID    *int64    `json:"movement_id,omitempty"`
+	Note          string    `json:"note"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// CreateProcessingIssueRequest 加工领用请求：从指定库存批次领用投入量。
+type CreateProcessingIssueRequest struct {
+	SourceBatchID int64   `json:"source_batch_id"`
+	QuantityKg    float64 `json:"quantity_kg"`
+	HappenedAt    string  `json:"happened_at,omitempty"`
+	Note          string  `json:"note,omitempty"`
 }
 
 // ===== M11 试种评估（P1）=====

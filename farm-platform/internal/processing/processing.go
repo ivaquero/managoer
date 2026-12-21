@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"farm-platform/internal/inventory"
 	"farm-platform/internal/platform"
 	"farm-platform/pkg/dto"
 	"farm-platform/pkg/errs"
@@ -32,6 +33,7 @@ type batchRow struct {
 	VarietyName   string     `gorm:"column:variety_name"`
 	SourceBatchID *int64     `gorm:"column:source_batch_id"`
 	InputKg       float64    `gorm:"column:input_kg"`
+	IssuedKg      float64    `gorm:"column:issued_kg"`
 	OutputKg      float64    `gorm:"column:output_kg"`
 	YieldRate     float64    `gorm:"column:yield_rate"`
 	CheckResult   string     `gorm:"column:check_result"`
@@ -47,6 +49,7 @@ func (r batchRow) dto() dto.ProcessingBatchDTO {
 	return dto.ProcessingBatchDTO{
 		ID: r.ID, BatchCode: r.BatchCode, Title: r.Title, VarietyID: r.VarietyID,
 		VarietyName: r.VarietyName, SourceBatchID: r.SourceBatchID, InputKg: r.InputKg,
+		IssuedKg: r.IssuedKg,
 		OutputKg: r.OutputKg, YieldRate: r.YieldRate, CheckResult: r.CheckResult,
 		CheckNote: r.CheckNote, CheckedAt: r.CheckedAt, ShelfLifeDays: r.ShelfLifeDays,
 		Cost: r.Cost, ProducedOn: r.ProducedOn, Note: r.Note,
@@ -58,7 +61,9 @@ func (s *Service) Batches() ([]dto.ProcessingBatchDTO, error) {
 	out := []dto.ProcessingBatchDTO{}
 	rows := []batchRow{}
 	err := s.DB.Raw(`SELECT p.id, p.batch_code, p.title, p.variety_id, COALESCE(v.name,'') AS variety_name,
-		p.source_batch_id, p.input_kg, p.output_kg, p.yield_rate, p.check_result, p.check_note,
+		p.source_batch_id, p.input_kg,
+		COALESCE((SELECT SUM(i.quantity_kg) FROM processing_issues i WHERE i.batch_id=p.id AND i.deleted_at IS NULL),0) AS issued_kg,
+		p.output_kg, p.yield_rate, p.check_result, p.check_note,
 		p.checked_at, p.shelf_life_days, p.cost, p.produced_on, p.note
 		FROM processing_batches p LEFT JOIN varieties v ON v.id=p.variety_id AND v.deleted_at IS NULL
 		WHERE p.deleted_at IS NULL ORDER BY p.produced_on DESC, p.id DESC`).Scan(&rows).Error
@@ -148,6 +153,112 @@ func (s *Service) Check(id int64, req dto.ProcessingCheckRequest, actor platform
 	return out, errs.Internal("质检后未找到批次")
 }
 
+// Issues 返回领用记录；batchID<=0 时返回全部。
+func (s *Service) Issues(batchID int64) ([]dto.ProcessingIssueDTO, error) {
+	q := `SELECT i.id, i.batch_id, i.source_batch_id, COALESCE(b.batch_code,'') AS batch_code,
+		i.quantity_kg, i.happened_at, i.movement_id, i.note, i.created_at
+		FROM processing_issues i LEFT JOIN inventory_batches b ON b.id=i.source_batch_id
+		WHERE i.deleted_at IS NULL`
+	args := []any{}
+	if batchID > 0 {
+		q += ` AND i.batch_id=?`
+		args = append(args, batchID)
+	}
+	q += ` ORDER BY i.happened_at DESC, i.id DESC`
+	out := []dto.ProcessingIssueDTO{}
+	if err := s.DB.Raw(q, args...).Scan(&out).Error; err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Issue 加工领用：从指定库存批次领用投入量，自动生成 out 流水（ref_type=processing）。
+// 事务内写流水、领用记录并重算批次投入/产出率；同一批次从同一来源重复领用返回 409。
+func (s *Service) Issue(id int64, req dto.CreateProcessingIssueRequest, actor platform.Claims) (dto.ProcessingBatchDTO, error) {
+	var out dto.ProcessingBatchDTO
+	if req.QuantityKg <= 0 {
+		return out, errs.BadRequest("领用数量必须大于 0")
+	}
+	if req.SourceBatchID <= 0 {
+		return out, errs.BadRequest("请选择领用的库存批次")
+	}
+	var n int64
+	if err := s.DB.Table("processing_batches").Where("id=? AND deleted_at IS NULL", id).Count(&n).Error; err != nil {
+		return out, err
+	}
+	if n == 0 {
+		return out, errs.NotFound("加工批次不存在")
+	}
+	var kind string
+	if err := s.DB.Raw(`SELECT kind FROM inventory_batches WHERE id=? AND deleted_at IS NULL`, req.SourceBatchID).Scan(&kind).Error; err != nil {
+		return out, err
+	}
+	if kind != inventory.KindProduce {
+		return out, errs.BadRequest("领用批次须为农产品批次")
+	}
+	if err := s.DB.Table("processing_issues").Where("batch_id=? AND source_batch_id=? AND deleted_at IS NULL", id, req.SourceBatchID).Count(&n).Error; err != nil {
+		return out, err
+	}
+	if n > 0 {
+		return out, errs.Conflict("该批次已从此库存批次领用，不可重复领用")
+	}
+	happened := time.Now()
+	if req.HappenedAt != "" {
+		if err := validate.Date("领用日期", req.HappenedAt); err != nil {
+			return out, err
+		}
+		happened, _ = time.Parse("2006-01-02", req.HappenedAt)
+	}
+	var movementID int64
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		mv, merr := (&inventory.Service{DB: tx}).CreateMovement(dto.CreateInventoryMovementRequest{
+			BatchID: req.SourceBatchID, MovementType: inventory.MoveOut, Quantity: req.QuantityKg,
+			HappenedAt: req.HappenedAt, RefType: "processing", RefID: &id,
+			Note: "加工批次 " + strconv.FormatInt(id, 10) + " 领用",
+		}, actor)
+		if merr != nil {
+			return merr
+		}
+		movementID = mv.ID
+		if err := tx.Exec(`INSERT INTO processing_issues
+			(batch_id, source_batch_id, quantity_kg, happened_at, movement_id, note, created_by)
+			VALUES (?,?,?,?,?,?,?)`, id, req.SourceBatchID, req.QuantityKg, happened, movementID, req.Note, actor.UserID).Error; err != nil {
+			return err
+		}
+		// 投入量以领用累计为准，重算产出率；产出量此时可为空（0），后续补录再重算。
+		var total float64
+		if err := tx.Raw(`SELECT COALESCE(SUM(quantity_kg),0) FROM processing_issues WHERE batch_id=? AND deleted_at IS NULL`, id).Scan(&total).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`UPDATE processing_batches SET input_kg = ?,
+			yield_rate = CASE WHEN ? > 0 THEN output_kg / ? ELSE 0 END,
+			version=version+1, updated_at=now() WHERE id=? AND deleted_at IS NULL`,
+			total, total, total, id).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+	platform.Audit(s.DB, &actor.UserID, "processing.batch.issue", "processing_batch", strconv.FormatInt(id, 10),
+		map[string]any{"source_batch_id": req.SourceBatchID, "quantity_kg": req.QuantityKg, "movement_id": movementID})
+	return s.batchByID(id)
+}
+
+func (s *Service) batchByID(id int64) (dto.ProcessingBatchDTO, error) {
+	list, err := s.Batches()
+	if err != nil {
+		return dto.ProcessingBatchDTO{}, err
+	}
+	for _, b := range list {
+		if b.ID == id {
+			return b, nil
+		}
+	}
+	return dto.ProcessingBatchDTO{}, errs.NotFound("加工批次不存在")
+}
+
 // QualityPassRate 返回质量合格率 = passed / (passed + failed)，无质检批次返回 nil。
 func (s *Service) QualityPassRate() (*float64, error) {
 	var st struct {
@@ -180,6 +291,15 @@ func RegisterRoutes(rg *gin.RouterGroup, db *gorm.DB) {
 		}
 		platform.OK(c, list)
 	})
+	rg.GET("/processing/issues", platform.RequirePerm(platform.PermProcessingView), func(c *gin.Context) {
+		id, _ := strconv.ParseInt(c.Query("batch_id"), 10, 64)
+		list, err := svc.Issues(id)
+		if err != nil {
+			platform.Fail(c, err)
+			return
+		}
+		platform.OK(c, list)
+	})
 	rg.POST("/processing/batches", platform.RequirePerm(platform.PermProcessingManage), func(c *gin.Context) {
 		var req dto.CreateProcessingBatchRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -188,6 +308,25 @@ func RegisterRoutes(rg *gin.RouterGroup, db *gorm.DB) {
 		}
 		actor, _ := platform.CurrentUser(c)
 		out, err := svc.Create(req, actor)
+		if err != nil {
+			platform.Fail(c, err)
+			return
+		}
+		platform.OK(c, out)
+	})
+	rg.POST("/processing/batches/:id/issue", platform.RequirePerm(platform.PermProcessingManage), func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil || id <= 0 {
+			platform.Fail(c, errs.BadRequest("批次 ID 不合法"))
+			return
+		}
+		var req dto.CreateProcessingIssueRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			platform.Fail(c, errs.BadRequest("请求体格式不正确"))
+			return
+		}
+		actor, _ := platform.CurrentUser(c)
+		out, err := svc.Issue(id, req, actor)
 		if err != nil {
 			platform.Fail(c, err)
 			return

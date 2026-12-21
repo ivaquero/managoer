@@ -202,13 +202,25 @@ func (a *app) processingPage() {
 					})
 				})
 			})
+			ui.Show(func() bool { return a.can("processing:manage") }, func() {
+				card(s.Grow(1)).Children(func() {
+					ui.Text("领用库存").Style(textH2)
+					ui.Text("领用自动生成出库流水，投入量以领用累计为准").Style(textMuted)
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.SelectNamed(a.piBatch, func() []string { return a.processingBatchIDs() }, a.processingBatchOptionName).Label("加工批次").Style(s.Width(180))
+						ui.SelectNamed(a.piSource, func() []string { return a.produceBatchIDs() }, a.inventoryBatchName).Label("来源批次").Style(s.Width(180))
+						ui.TextInput(a.piQty).Placeholder("kg").Label("领用量").Style(s.Width(100))
+						ui.PrimaryButton("领用").Disabled(func() bool { return a.busy.Get() }).OnClick(a.submitProcessingIssue)
+					})
+				})
+			})
 			card(s.Grow(1), s.MinHeight(220)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Text("加工批次").Style(textH2)
 					ui.Text("质检合格批次计入质量合格率").Style(textMuted)
 				})
 				ui.Table(a.procBatches, func(r dto.ProcessingBatchDTO) int64 { return r.ID },
-					[]ui.TableColumn{{Title: "批次号"}, {Title: "名称"}, {Title: "投入"}, {Title: "产出"}, {Title: "产出率"}, {Title: "质检"}, {Title: "成本"}, {Title: "操作"}},
+					[]ui.TableColumn{{Title: "批次号"}, {Title: "名称"}, {Title: "投入"}, {Title: "已领用"}, {Title: "产出"}, {Title: "产出率"}, {Title: "质检"}, {Title: "成本"}, {Title: "操作"}},
 					func(r dto.ProcessingBatchDTO, col int) {
 						switch col {
 						case 0:
@@ -218,20 +230,50 @@ func (a *app) processingPage() {
 						case 2:
 							ui.Text(kgText(r.InputKg))
 						case 3:
-							ui.Text(kgText(r.OutputKg))
+							ui.Text(kgText(r.IssuedKg))
 						case 4:
-							ui.Text(pctText(r.YieldRate))
+							ui.Text(kgText(r.OutputKg))
 						case 5:
-							ui.Text(r.CheckResult)
+							ui.Text(pctText(r.YieldRate))
 						case 6:
-							ui.Text(kgText(r.Cost))
+							ui.Text(r.CheckResult)
 						case 7:
+							ui.Text(kgText(r.Cost))
+						case 8:
 							ui.Show(func() bool { return a.can("processing:manage") && r.CheckResult == "pending" }, func() {
 								ui.Button("质检合格").OnClick(func() { a.decideProcessing(r.ID, "passed") })
 								ui.Button("不合格").OnClick(func() { a.decideProcessing(r.ID, "failed") })
 							})
 						}
 					}).Style(s.Height(260))
+			})
+			card(s.Grow(1), s.MinHeight(150)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text("领用记录").Style(textH2)
+					ui.Text("movement_id 指向自动生成的库存出库流水").Style(textMuted)
+				})
+				ui.Table(a.procIssues, func(r dto.ProcessingIssueDTO) int64 { return r.ID },
+					[]ui.TableColumn{{Title: "加工批次"}, {Title: "来源批次"}, {Title: "领用量"}, {Title: "日期"}, {Title: "流水ID"}, {Title: "备注"}},
+					func(r dto.ProcessingIssueDTO, col int) {
+						switch col {
+						case 0:
+							ui.Text(strconv.FormatInt(r.BatchID, 10))
+						case 1:
+							ui.Text(r.BatchCode)
+						case 2:
+							ui.Text(kgText(r.QuantityKg))
+						case 3:
+							ui.Text(r.HappenedAt.Format("2006-01-02"))
+						case 4:
+							if r.MovementID != nil {
+								ui.Text(strconv.FormatInt(*r.MovementID, 10))
+							} else {
+								ui.Text("—")
+							}
+						case 5:
+							ui.Text(r.Note)
+						}
+					}).Style(s.Height(180))
 			})
 		})
 	})
@@ -259,6 +301,66 @@ func (a *app) submitProcessingBatch() {
 	a.pbCode.Set("")
 	a.pbTitle.Set("")
 	a.setNotice("加工批次已创建", false)
+	a.reloadAsync()
+}
+
+func (a *app) processingBatchIDs() []string {
+	ids := []string{""}
+	for _, b := range a.procBatches.Get() {
+		ids = append(ids, strconv.FormatInt(b.ID, 10))
+	}
+	return ids
+}
+
+func (a *app) processingBatchOptionName(id string) string {
+	if id == "" {
+		return "请选择加工批次"
+	}
+	n, _ := strconv.ParseInt(id, 10, 64)
+	for _, b := range a.procBatches.Get() {
+		if b.ID == n {
+			return b.BatchCode
+		}
+	}
+	return id
+}
+
+func (a *app) produceBatchIDs() []string {
+	ids := []string{""}
+	for _, b := range a.invBatches.Get() {
+		if b.Kind == "produce" {
+			ids = append(ids, strconv.FormatInt(b.ID, 10))
+		}
+	}
+	return ids
+}
+
+func (a *app) submitProcessingIssue() {
+	if a.busy.Peek() {
+		return
+	}
+	batchID, _ := strconv.ParseInt(a.piBatch.Peek(), 10, 64)
+	sourceID, _ := strconv.ParseInt(a.piSource.Peek(), 10, 64)
+	if batchID <= 0 || sourceID <= 0 {
+		a.setNotice("请选择加工批次与来源批次", true)
+		return
+	}
+	qty, err := strconv.ParseFloat(a.piQty.Peek(), 64)
+	if err != nil || qty <= 0 {
+		a.setNotice("领用量需为正数", true)
+		return
+	}
+	a.busy.Set(true)
+	defer a.busy.Set(false)
+	_, err = a.client.IssueProcessingBatch(batchID, dto.CreateProcessingIssueRequest{
+		SourceBatchID: sourceID, QuantityKg: qty, Note: "桌面端领用",
+	}, fmt.Sprintf("proc-issue-%d", time.Now().UnixNano()))
+	if err != nil {
+		a.setNotice("加工领用失败："+err.Error(), true)
+		return
+	}
+	a.piQty.Set("")
+	a.setNotice("领用成功，已自动登记出库流水", false)
 	a.reloadAsync()
 }
 

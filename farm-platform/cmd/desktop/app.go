@@ -74,6 +74,7 @@ type app struct {
 	invMovements *ui.Signal[[]dto.InventoryMovementDTO]
 	invSelected  *ui.Signal[int64]
 	procBatches  *ui.Signal[[]dto.ProcessingBatchDTO]
+	procIssues   *ui.Signal[[]dto.ProcessingIssueDTO]
 	trialBatches *ui.Signal[[]dto.TrialBatchDTO]
 
 	// M7 销售与配送
@@ -131,6 +132,9 @@ type app struct {
 	pbTitle   *ui.Signal[string]
 	pbInput   *ui.Signal[string]
 	pbOutput  *ui.Signal[string]
+	piBatch   *ui.Signal[string]
+	piSource  *ui.Signal[string]
+	piQty     *ui.Signal[string]
 	tbCode    *ui.Signal[string]
 	tbTitle   *ui.Signal[string]
 	tbVariety *ui.Signal[string]
@@ -245,6 +249,7 @@ func newApp(baseURL string, offline bool) *app {
 		invMovements: ui.NewSignalFunc([]dto.InventoryMovementDTO(nil), nil),
 		invSelected:  ui.NewSignal(int64(0)),
 		procBatches:  ui.NewSignalFunc([]dto.ProcessingBatchDTO(nil), nil),
+		procIssues:   ui.NewSignalFunc([]dto.ProcessingIssueDTO(nil), nil),
 		trialBatches: ui.NewSignalFunc([]dto.TrialBatchDTO(nil), nil),
 
 		salesCustomers:  ui.NewSignalFunc([]dto.SalesCustomerDTO(nil), nil),
@@ -295,6 +300,9 @@ func newApp(baseURL string, offline bool) *app {
 		pbTitle:   ui.NewSignal(""),
 		pbInput:   ui.NewSignal(""),
 		pbOutput:  ui.NewSignal(""),
+		piBatch:   ui.NewSignal(""),
+		piSource:  ui.NewSignal(""),
+		piQty:     ui.NewSignal(""),
 		tbCode:    ui.NewSignal(""),
 		tbTitle:   ui.NewSignal(""),
 		tbVariety: ui.NewSignal(""),
@@ -444,6 +452,7 @@ func (a *app) logout() {
 	a.invMovements.Set(nil)
 	a.invSelected.Set(0)
 	a.procBatches.Set(nil)
+	a.procIssues.Set(nil)
 	a.trialBatches.Set(nil)
 	a.plans.Set(nil)
 	a.planData.Set(nil)
@@ -459,6 +468,7 @@ func (a *app) logout() {
 	a.imQty.Set("")
 	a.pbCode.Set("")
 	a.pbTitle.Set("")
+	a.piQty.Set("")
 	a.tbCode.Set("")
 	a.tbTitle.Set("")
 	a.pfEditing.Set("")
@@ -607,6 +617,7 @@ func (a *app) reloadAsync() {
 		}
 		var invBatches []dto.InventoryBatchDTO
 		var procBatches []dto.ProcessingBatchDTO
+		var procIssues []dto.ProcessingIssueDTO
 		var trialBatches []dto.TrialBatchDTO
 		var salesCustomers []dto.SalesCustomerDTO
 		var salesOrders []dto.SalesOrderDTO
@@ -620,6 +631,10 @@ func (a *app) reloadAsync() {
 		if canProcessing {
 			if procBatches, err = cl.ProcessingBatches(); err != nil {
 				c.Post(func() { a.setNotice("加载加工批次失败："+err.Error(), true) })
+				return
+			}
+			if procIssues, err = cl.ProcessingIssues(0); err != nil {
+				c.Post(func() { a.setNotice("加载加工领用记录失败："+err.Error(), true) })
 				return
 			}
 		}
@@ -683,6 +698,7 @@ func (a *app) reloadAsync() {
 			a.rectifications.Set(rects)
 			a.invBatches.Set(invBatches)
 			a.procBatches.Set(procBatches)
+			a.procIssues.Set(procIssues)
 			a.trialBatches.Set(trialBatches)
 			a.salesCustomers.Set(salesCustomers)
 			a.salesOrders.Set(salesOrders)

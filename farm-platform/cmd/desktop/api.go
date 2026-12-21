@@ -433,6 +433,22 @@ func (c apiClient) CheckProcessingBatch(id int64, req dto.ProcessingCheckRequest
 	return out, err
 }
 
+func (c apiClient) ProcessingIssues(batchID int64) ([]dto.ProcessingIssueDTO, error) {
+	var out []dto.ProcessingIssueDTO
+	path := "/api/v1/processing/issues"
+	if batchID > 0 {
+		path += "?batch_id=" + strconv.FormatInt(batchID, 10)
+	}
+	err := c.do(http.MethodGet, path, nil, &out, "")
+	return out, err
+}
+
+func (c apiClient) IssueProcessingBatch(id int64, req dto.CreateProcessingIssueRequest, idemKey string) (dto.ProcessingBatchDTO, error) {
+	var out dto.ProcessingBatchDTO
+	err := c.do(http.MethodPost, "/api/v1/processing/batches/"+strconv.FormatInt(id, 10)+"/issue", req, &out, idemKey)
+	return out, err
+}
+
 func (c apiClient) TrialBatches() ([]dto.TrialBatchDTO, error) {
 	var out []dto.TrialBatchDTO
 	err := c.do(http.MethodGet, "/api/v1/trial/batches", nil, &out, "")
