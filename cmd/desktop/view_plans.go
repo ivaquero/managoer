@@ -182,24 +182,26 @@ func (a *app) plansPage() {
 						}).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 					})
 					ui.Text("实际采收确认（kg）：留空表示回退预计可采收量，确认值将回写 M2 供应计算").Style(textMuted)
-					ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Dynamic(func() {
 						rd := a.reviewDraft.Get()
 						if rd == nil {
 							return
 						}
-						for _, h := range rd.Harvests {
-							pid := h.PlanID
-							label := fmt.Sprintf("%s %s（预计 %.1f）", h.PlotName, h.VarietyName, h.ExpectedKg)
-							inp, ok := a.rfKgInputs[pid]
-							if !ok {
-								inp = ui.NewSignal(fmt.Sprintf("%.1f", h.SuggestedKg))
-								a.rfKgInputs[pid] = inp
+						ui.Column().Style(s.Gap(4)).Children(func() {
+							for _, h := range rd.Harvests {
+								pid := h.PlanID
+								label := fmt.Sprintf("%s %s（预计 %.1f）", h.PlotName, h.VarietyName, h.ExpectedKg)
+								inp, ok := a.rfKgInputs[pid]
+								if !ok {
+									inp = ui.NewSignal(fmt.Sprintf("%.1f", h.SuggestedKg))
+									a.rfKgInputs[pid] = inp
+								}
+								ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+									ui.Text(label).Style(s.Width(220), s.FontSize(12))
+									ui.TextInput(inp).Placeholder("kg").Style(s.Width(100))
+								})
 							}
-							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-								ui.Text(label).Style(s.Width(220), s.FontSize(12))
-								ui.TextInput(inp).Placeholder("kg").Style(s.Width(100))
-							})
-						}
+						})
 					})
 					ui.TextInput(a.rfDecisions).Placeholder("复盘结论与下周改进项（可选，如：断档品种下周补种）").Label("复盘结论").Style(s.Width(s.Fill))
 					ui.Show(func() bool {

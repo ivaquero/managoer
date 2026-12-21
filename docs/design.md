@@ -171,6 +171,7 @@ mancha/
 ## 10. 部署、运维与安全
 
 - **部署**：单台云服务器 + PostgreSQL + 对象存储；后端单二进制；桌面端安装包分发。
+- **桌面端打包**：根目录 `mygo.json` 驱动 `go tool mygo build`（`main: ./cmd/desktop`，`out: build`，应用名 `Mancha`，标识符 `com.mancha.desktop`，图标 `resources/icon.png`）；Windows 产出 `Mancha.exe` 与 NSIS 安装程序（安装到 `%LOCALAPPDATA%\Programs\Mancha`），macOS 产出 `Mancha.app`（`.dmg` 与签名/公证需在 macOS 执行），Linux 产出可执行文件、`deb`、`rpm`、`PKGBUILD` 与 `install.sh`。`mygo vet` 纳入前端原生 UI 静态检查。
 - **备份**：PostgreSQL 每日备份 + 对象存储版本；保留恢复演练。
 - **安全**：TLS、密码哈希、JWT 过期与刷新、RBAC、审计日志、上传大小限制。
 - **性能**：任务/批次/库存按地块、日期、状态建索引；报表用 SQL 聚合/物化视图；图片压缩；SSE 连接数限制。

@@ -59,6 +59,7 @@ flowchart LR
 | M13 餐饮休闲 | 菜品与成本、每日菜单、卫生检查与整改、餐饮采购、预订 | 已完成 |
 | 运营增强 · 审计日志 | 审计留痕查询：按操作人 / 动作 / 实体 / 起止日期 / 关键词筛选、分页、筛选项聚合与 CSV 导出 | 已完成 |
 | 运营增强 · 账号管理 | 账号新建、角色调整与启停用即时生效、管理员重置密码、所有角色自助改密 | 已完成 |
+| 桌面端打包与验收 | `mygo.json` + `go tool mygo build`：Windows 安装程序、macOS 应用包、Linux deb/rpm/install.sh；真实窗口 16 页验收 | 已完成 |
 
 ## 快速开始
 
@@ -151,4 +152,21 @@ GOOS=darwin GOARCH=arm64 go build -o /tmp/mancha-desktop ./cmd/desktop   # 交�
 
 - 软件设计（架构、技术选型、数据模型、接口、权限、部署与里程碑）：`docs/design.md`
 - 各批次实现报告与桌面端快照：`docs/`（本地产物，未纳入版本库）
-- 路线图：M0–M13 规划模块、审计日志查询与账号管理已完成；后续（移动端、运营增强）待定
+- 路线图：M0–M13 规划模块、审计日志查询、账号管理与桌面端打包已完成；后续（移动端、签名与自动更新、运营增强）待定
+
+## 桌面端打包与验收
+
+打包由根目录 `mygo.json` 驱动（`main: ./cmd/desktop`、`out: build`、图标 `resources/icon.png`），MyGo CLI 已作为 Go 工具固定在 `go.mod`：
+
+```sh
+go tool mygo doctor                                  # 检查 Go / NSIS / signtool 等构建环境
+go tool mygo vet                                     # Go vet + 原生 UI 模型检查
+go tool mygo build -platform windows/amd64           # Mancha.exe + mancha-setup-0.1.0-amd64.exe
+go tool mygo build -platform darwin/universal,linux/amd64
+```
+
+- Windows：安装程序默认安装到 `%LOCALAPPDATA%\Programs\Mancha`，无需管理员权限，`/S` 为静默安装；卸载通过「设置 > 应用」或安装目录下 `Uninstall.exe`。
+- macOS：在 Windows/Linux 上只生成未签名的 `build/darwin-universal/Mancha.app`；`.dmg`、Developer ID 签名与公证需在 macOS 上执行。
+- Linux：`build/linux-amd64/` 生成可执行文件、`.deb`、`.rpm`、`PKGBUILD`、`install.sh` 与 tar 归档。
+- 产物未配置代码签名证书：Windows 会触发 SmartScreen 提示，正式分发前在 `mygo.json` 配置 `windows.certificate` 或 `signCommand`（macOS 对应 `macos.signingIdentity` 与 `macos.notarize`）。
+- 真实窗口验收：启动 PostgreSQL 与后端后运行 `Mancha.exe`，用演示账号登录，逐页核对「管理闭环 / P1 扩展 / P2 决策支持 / 运营增强」共 16 页、SSE 连接状态与表单提交；本机实拍截图见 `docs/snapshots/real-*.png`。

@@ -670,8 +670,11 @@ func (a *app) execFormCard() {
 						})
 						ui.Text(func() string { return fmt.Sprintf("已选 %d/9 张", len(a.efPhotos.Get())) }).Style(textMuted)
 					})
-					photos := a.efPhotos.Get()
-					if len(photos) > 0 {
+					ui.Dynamic(func() {
+						photos := a.efPhotos.Get()
+						if len(photos) == 0 {
+							return
+						}
 						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 							for _, u := range photos {
 								url := u
@@ -681,7 +684,7 @@ func (a *app) execFormCard() {
 								})
 							}
 						})
-					}
+					})
 					ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(46), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 						s.Radius(8), s.Align(s.Center), s.Justify(s.Center))).OnFileDrop(a.importPhotos).Children(func() {
 						ui.Text("将图片拖拽到此处上传（JPG / PNG / WebP / GIF，客户端自动压缩至 500KB 内）").Style(textMuted)
@@ -758,9 +761,9 @@ func (a *app) execListCard() {
 				ui.Text("单击执行记录行可选中；填报人本人或生产主管/场长可载入编辑或删除。").Style(textMuted)
 				return
 			}
+			editable := a.can("exec:manage") || rec.RecordedBy == a.userID.Get()
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(fmt.Sprintf("选中记录 #%d · 批次 %s · %s", rec.ID, rec.BatchCode, rec.TaskTitle)).Style(s.FontSize(13))
-				editable := a.can("exec:manage") || rec.RecordedBy == a.userID.Get()
 				if editable && a.can("exec:create") {
 					ui.Button("载入编辑").OnClick(func() { a.startEditExecution(*rec) })
 					ui.Button("删除记录").Disabled(func() bool { return a.busy.Get() }).OnClick(func() { a.deleteExecution(rec.ID) })

@@ -1,0 +1,19 @@
+{
+  "name": "Mancha",
+  "slug": "mancha",
+  "identifier": "com.mancha.desktop",
+  "version": "0.1.0",
+  "copyright": "© 2026 Mancha",
+  "publisher": "Mancha",
+  "license": "MIT",
+  "main": "./cmd/desktop",
+  "out": "build",
+  "macos": { "minimumSystemVersion": "13.0" },
+  "linux": {
+    "maintainer": "Mancha <dev@mancha.local>",
+    "comment": "Plataforma de gestión agrícola",
+    "categories": ["Office"],
+    "webview": false,
+    "command": "mancha"
+  }
+}

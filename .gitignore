@@ -17,3 +17,7 @@ __pycache__/
 
 uploads
 exports
+
+/build/
+/.mygo/
+mygo_windows_*.syso

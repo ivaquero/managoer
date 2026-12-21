@@ -59,6 +59,7 @@ Tres líneas de negocio: cultivo y cría (hojas verdes de primera y segunda tand
 | M13 Restauración y ocio | Menús y costos, menú diario, inspección sanitaria y rectificación, compras, reservas | Completado |
 | Mejora operativa · Registro de auditoría | Consulta de registros de auditoría: filtros por operador / acción / entidad / rango de fechas / palabra clave, paginación, facetas de filtro y exportación CSV | Completado |
 | Mejora operativa · Cuentas de usuario | Alta de cuentas, ajuste de rol y activación/desactivación con efecto inmediato, restablecimiento de contraseña por el administrador y cambio de contraseña propio para todos los roles | Completado |
+| Empaquetado y aceptación del escritorio | `mygo.json` + `go tool mygo build`: instalador de Windows, paquete de aplicación de macOS, deb/rpm/install.sh de Linux; aceptación de 16 páginas en ventana real | Completado |
 
 ## Inicio rápido
 
@@ -151,4 +152,21 @@ GOOS=darwin GOARCH=arm64 go build -o /tmp/mancha-desktop ./cmd/desktop   # Verif
 
 - Diseño de software (arquitectura, selección tecnológica, modelo de datos, API, permisos, despliegue e hitos): `docs/design.md`
 - Informes de implementación por lote y capturas del escritorio: `docs/` (artefactos locales, no versionados)
-- Hoja de ruta: M0–M13, la consulta de auditoría y la gestión de cuentas completados; próximos pasos (móvil, mejoras operativas) a definir
+- Hoja de ruta: M0–M13, la consulta de auditoría, la gestión de cuentas y el empaquetado del escritorio completados; próximos pasos (móvil, firma y actualizaciones automáticas, mejoras operativas) a definir
+
+## Empaquetado y aceptación del escritorio
+
+El empaquetado se define en `mygo.json` (raíz: `main: ./cmd/desktop`, `out: build`, icono `resources/icon.png`); la CLI de MyGo está fijada como herramienta de Go en `go.mod`:
+
+```sh
+go tool mygo doctor                                  # comprueba Go / NSIS / signtool
+go tool mygo vet                                     # go vet + comprobaciones del modelo de UI nativa
+go tool mygo build -platform windows/amd64           # Mancha.exe + mancha-setup-0.1.0-amd64.exe
+go tool mygo build -platform darwin/universal,linux/amd64
+```
+
+- Windows: el instalador instala en `%LOCALAPPDATA%\Programs\Mancha` sin permisos de administrador; `/S` instala en silencio; se desinstala desde «Configuración > Aplicaciones» o con `Uninstall.exe`.
+- macOS: desde Windows/Linux solo se genera `build/darwin-universal/Mancha.app` sin firmar; el `.dmg`, la firma Developer ID y la notarización requieren macOS.
+- Linux: `build/linux-amd64/` incluye el ejecutable, `.deb`, `.rpm`, `PKGBUILD`, `install.sh` y el archivo tar.
+- Los artefactos no están firmados: Windows mostrará el aviso de SmartScreen; antes de distribuir, configure `windows.certificate` o `signCommand` en `mygo.json` (en macOS, `macos.signingIdentity` y `macos.notarize`).
+- Aceptación en ventana real: inicie PostgreSQL y el backend, ejecute `Mancha.exe`, entre con una cuenta de demostración y recorra las 16 páginas de «Ciclo de gestión / Ampliación P1 / Soporte P2 / Mejora operativa», el estado SSE y el envío de formularios; capturas reales en `docs/snapshots/real-*.png`.

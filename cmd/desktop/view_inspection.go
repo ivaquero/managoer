@@ -929,8 +929,11 @@ func (a *app) inspectCreateCard() {
 					})
 					ui.Text(func() string { return fmt.Sprintf("已选 %d/9 张", len(a.ifPhotos.Get())) }).Style(textMuted)
 				})
-				photos := a.ifPhotos.Get()
-				if len(photos) > 0 {
+				ui.Dynamic(func() {
+					photos := a.ifPhotos.Get()
+					if len(photos) == 0 {
+						return
+					}
 					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 						for _, raw := range photos {
 							u := raw
@@ -940,7 +943,7 @@ func (a *app) inspectCreateCard() {
 							})
 						}
 					})
-				}
+				})
 				ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(42), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 					s.Radius(8), s.Align(s.Center), s.Justify(s.Center))).OnFileDrop(a.importInspectPhotos).Children(func() {
 					ui.Text("将问题照片拖拽到此处上传（JPG / PNG / WebP / GIF，客户端自动压缩至 500KB 内）").Style(textMuted)
@@ -1309,8 +1312,11 @@ func (a *app) rectActionPanel() {
 						})
 						ui.Text(func() string { return fmt.Sprintf("已选 %d/9 张", len(a.rfRectifyPhoto.Get())) }).Style(textMuted)
 					})
-					photos := a.rfRectifyPhoto.Get()
-					if len(photos) > 0 {
+					ui.Dynamic(func() {
+						photos := a.rfRectifyPhoto.Get()
+						if len(photos) == 0 {
+							return
+						}
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 							for _, raw := range photos {
 								u := raw
@@ -1320,7 +1326,7 @@ func (a *app) rectActionPanel() {
 								})
 							}
 						})
-					}
+					})
 				})
 				ui.PrimaryButton("提交整改").Disabled(func() bool { return a.busy.Get() || a.rfUploading.Get() }).OnClick(func() { a.rectifySelected(r.ID) })
 			})
