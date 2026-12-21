@@ -1,0 +1,399 @@
+#!/usr/bin/env bash
+# 冒烟脚本：健康检查、登录、RBAC、M1 需求、M2 周计划（发布快照/漂移/状态机/幂等任务）、SSE。
+# 用法：bash scripts/smoke.sh [base_url]
+set -euo pipefail
+BASE="${1:-http://127.0.0.1:8080}"
+USERNAME="${FARM_USER:-boss}"
+PASSWORD="${FARM_PASS:-farm123456}"
+TMP="$(pwd)/.smoke-tmp"
+mkdir -p "$TMP"
+trap 'rm -f "$TMP"/*; rmdir "$TMP" 2>/dev/null || true' EXIT
+
+say() { printf '\n== %s ==\n' "$1"; }
+jget() { python -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2], {'d': d}))" "$1" "$2"; }
+
+say "healthz"
+curl -sf "$BASE/healthz"; echo
+
+say "login ($USERNAME)"
+LOGIN_BODY="$(printf '{"username":"%s","password":"%s"}' "$USERNAME" "$PASSWORD")"
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "$LOGIN_BODY" > "$TMP/login.json"
+TOKEN="$(jget "$TMP/login.json" 'd["data"]["token"]')"
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("user:", d["user"]["display_name"], d["user"]["role"], "perms:", ",".join(d["user"]["perms"]))' "$TMP/login.json"
+AUTH="Authorization: Bearer $TOKEN"
+
+say "me / plots / varieties"
+curl -sf "$BASE/api/v1/me" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("me:", d["display_name"], d["role"])'
+curl -sf "$BASE/api/v1/plots" -H "$AUTH" | python -c 'import json,sys; [print(" plot", p["id"], p["name"], p["owner_name"]) for p in json.load(sys.stdin)["data"]]'
+curl -sf "$BASE/api/v1/varieties" -H "$AUTH" | python -c 'import json,sys; print("varieties:", len(json.load(sys.stdin)["data"]))'
+
+say "M2 plans (current week): supply vs demand"
+curl -sf "$BASE/api/v1/plans" -H "$AUTH" > "$TMP/p0.json"
+python - "$TMP/p0.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("week:", d["week"], "status:", d["status"], "version:", d["version"], "demand_ref:", d["demand_ref"]["mode"], "has_drift:", d["demand_ref"]["has_drift"])
+for r in d["supply"]:
+    print("  %-4s 需求%6.1f 可采收%6.1f 安全库存%5.1f 可供应%6.1f 缺口%5.1f => %-8s flags=%s live=%s" % (
+        r["variety_name"], r["demand_kg"], r["planned_harvest_kg"], r["safety_stock_kg"], r["supply_kg"], r["shortage_kg"], r["status"], ",".join(r["flags"]), r["live_demand_kg"]))
+print("rows:", len(d["rows"]))
+PY
+WEEK="$(jget "$TMP/p0.json" 'd["data"]["week"]')"
+PVER="$(jget "$TMP/p0.json" 'd["data"]["version"]')"
+PSTATUS="$(jget "$TMP/p0.json" 'd["data"]["status"]')"
+
+say "M1 -> M2 published week: snapshot frozen + drift detected + refresh"
+if [ "$PSTATUS" = "published" ]; then
+  SNAP0="$(jget "$TMP/p0.json" 'd["data"]["supply"][0]["demand_kg"]')"
+  LIVE0="$(jget "$TMP/p0.json" 'd["data"]["supply"][0]["live_demand_kg"]')"
+  V1="$(jget "$TMP/p0.json" 'd["data"]["supply"][0]["variety_id"]')"
+  DKEY="smoke-drift-$(date +%s)"
+  DBODY="$(python -c 'import json,sys; print(json.dumps({"week":sys.argv[1],"source":"sales","variety_id":int(sys.argv[2]),"quantity_kg":25,"note":"smoke 漂移"}))' "$WEEK" "$V1")"
+  curl -sf -X POST "$BASE/api/v1/demands" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $DKEY" -d "$DBODY" > "$TMP/d1.json"
+  DID="$(jget "$TMP/d1.json" 'd["data"]["id"]')"
+  curl -sf "$BASE/api/v1/plans?week=$WEEK" -H "$AUTH" > "$TMP/p1.json"
+  python - "$TMP/p1.json" "$SNAP0" "$LIVE0" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]; snap0=float(sys.argv[2]); live0=float(sys.argv[3])
+ref=d["demand_ref"]; r0=d["supply"][0]
+ov=float(r0["demand_kg"]); lv=float(r0["live_demand_kg"])
+print("after M1 write (+25): has_drift=%s drift=%s" % (ref["has_drift"], [(x["variety_name"],x["snapshot_kg"],x["live_kg"],x["delta_kg"]) for x in ref["drift"][:3]]))
+print("snapshot frozen: supply.demand_kg=%.1f (before %.1f) live=%.1f (before %.1f) flags=%s" % (ov, snap0, lv, live0, ",".join(r0["flags"])))
+assert ref["has_drift"] and "drift" in r0["flags"]
+assert abs(ov-snap0)<0.01, "snapshot must stay frozen"
+assert abs(lv-live0-25)<0.01, "live demand must follow M1"
+ent=[x for x in ref["drift"] if x["variety_id"]==r0["variety_id"]]
+assert ent and abs(ent[0]["live_kg"]-lv)<0.01 and abs(ent[0]["snapshot_kg"]-ov)<0.01
+assert abs(ent[0]["delta_kg"]-(ent[0]["live_kg"]-ent[0]["snapshot_kg"]))<0.01
+PY
+  curl -sf "$BASE/api/v1/dashboard/summary?week=$WEEK" -H "$AUTH" > "$TMP/s1.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("dashboard warnings:", d["warnings"])' "$TMP/s1.json"
+  PVER="$(jget "$TMP/p1.json" 'd["data"]["version"]')"
+  RKEY="smoke-refresh-$(date +%s)"
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$WEEK/refresh-demand" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $RKEY" -d "{\"version\":$PVER}" > "$TMP/r1.json"
+  NV="$(jget "$TMP/r1.json" 'd["data"]["version"]')"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("refresh-demand: version", d["version"], "has_drift", d["demand_ref"]["has_drift"], "warnings", d["warnings"])' "$TMP/r1.json"
+  curl -sf -X DELETE "$BASE/api/v1/demands/$DID" -H "$AUTH" > /dev/null
+  RKEY2="smoke-refresh2-$(date +%s)"
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$WEEK/refresh-demand" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $RKEY2" -d "{\"version\":$NV}" > "$TMP/r2.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("refresh after cleanup: version", d["version"], "has_drift", d["demand_ref"]["has_drift"])' "$TMP/r2.json"
+else
+  echo "current week is not published, skip drift test"
+fi
+
+say "M2 draft week: live M1 follow (next week)"
+NEXTWEEK="$(date -d '+7 day' +%G-W%V)"
+curl -sf "$BASE/api/v1/plans?week=$NEXTWEEK" -H "$AUTH" > "$TMP/pn.json"
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("next week:", d["week"], "status:", d["status"], "mode:", d["demand_ref"]["mode"]); [print("  %-4s demand=%.1f supply=%.1f status=%s flags=%s" % (r["variety_name"], r["demand_kg"], r["supply_kg"], r["status"], ",".join(r["flags"]))) for r in d["supply"]]' "$TMP/pn.json"
+DKEY="smoke-live-$(date +%s)"
+DBODY="$(python -c 'import json,sys; print(json.dumps({"week":sys.argv[1],"source":"dining","variety_id":3,"quantity_kg":15,"note":"smoke 草稿实时"}))' "$NEXTWEEK")"
+curl -sf -X POST "$BASE/api/v1/demands" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $DKEY" -d "$DBODY" > "$TMP/dl.json"
+DLID="$(jget "$TMP/dl.json" 'd["data"]["id"]')"
+curl -sf "$BASE/api/v1/plans?week=$NEXTWEEK" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; r=[x for x in d["supply"] if x["variety_id"]==3][0]; print("draft after M1 write: mode", d["demand_ref"]["mode"], "variety 上海青 demand", r["demand_kg"], "live", r["live_demand_kg"], "flags", r["flags"])'
+curl -sf -X DELETE "$BASE/api/v1/demands/$DLID" -H "$AUTH" > /dev/null
+
+say "M2 plan row CRUD + publish/unpublish + idempotent tasks (smoke week)"
+SMOKE_WEEK="$(date -d '+21 day' +%G-W%V)"
+read -r SOW TRANS HS HE MON <<EOF
+$(python - "$SMOKE_WEEK" <<'PY'
+import datetime,sys
+y,w=sys.argv[1].split('-W'); mon=datetime.date.fromisocalendar(int(y),int(w),1)
+f=lambda d: d.isoformat()
+print(f(mon-datetime.timedelta(days=20)), f(mon-datetime.timedelta(days=10)), f(mon+datetime.timedelta(days=1)), f(mon+datetime.timedelta(days=2)), f(mon))
+PY
+)
+EOF
+echo "smoke week=$SMOKE_WEEK monday=$MON window=$HS~$HE"
+curl -sf "$BASE/api/v1/plans?week=$SMOKE_WEEK" -H "$AUTH" > "$TMP/ps0.json"
+# 清理历史冒烟残留（若上次异常退出留下草稿态计划行）
+OLD_ROWS="$(jget "$TMP/ps0.json" 'len(d["data"]["rows"])')"
+if [ "$OLD_ROWS" != "0" ]; then
+  python - "$TMP/ps0.json" <<'PY' > "$TMP/old_ids.txt"
+import json,sys
+for r in json.load(open(sys.argv[1]))["data"]["rows"]:
+    print(r["id"])
+PY
+  for rid in $(cat "$TMP/old_ids.txt"); do curl -sf -X DELETE "$BASE/api/v1/plans/$rid" -H "$AUTH" > /dev/null || true; done
+fi
+SV0="$(jget "$TMP/ps0.json" 'd["data"]["version"]')"
+SS0="$(jget "$TMP/ps0.json" 'd["data"]["status"]')"
+if [ "$SS0" = "draft" ]; then
+  NEWBODY="$(python - "$SMOKE_WEEK" "$SOW" "$TRANS" "$HS" "$HE" <<'PY'
+import json,sys
+week,sow,tr,hs,he=sys.argv[1:6]
+print(json.dumps({"week":week,"plot_id":1,"variety_id":3,"area_mu":1.0,"sow_date":sow,"transplant_date":tr,"harvest_start":hs,"harvest_end":he,"owner_user_id":3,"expected_harvest_kg":40,"destination":"销售/配送"}))
+PY
+)"
+  curl -sf -X POST "$BASE/api/v1/plans" -H "$AUTH" -H "Content-Type: application/json" -d "$NEWBODY" > "$TMP/row1.json"
+  RID="$(jget "$TMP/row1.json" 'd["data"]["id"]')"
+  echo "created plan row #$RID"
+  curl -sf "$BASE/api/v1/plans?week=$SMOKE_WEEK" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; r=[x for x in d["supply"] if x["variety_id"]==3][0]; print("after create: planned=%.1f status=%s flags=%s" % (r["planned_harvest_kg"], r["status"], r["flags"]))'
+  curl -sf -X PATCH "$BASE/api/v1/plans/$RID" -H "$AUTH" -H "Content-Type: application/json" -d '{"expected_harvest_kg":45}' | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("patched row:", d["id"], "expected", d["expected_harvest_kg"], "version", d["version"])'
+  PUBKEY="smoke-pub-$(date +%s)"
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$SMOKE_WEEK/publish" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $PUBKEY" -d "{\"version\":$SV0}" > "$TMP/pub1.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("publish#1: status", d["status"], "version", d["version"], "generated", d["generated_task_ids"], "skipped", d["skipped_tasks"]); print("  warnings:", d["warnings"])' "$TMP/pub1.json"
+  PV1="$(jget "$TMP/pub1.json" 'd["data"]["version"]')"
+  CT="$(curl -s -o "$TMP/c1.json" -w '%{http_code}' -X POST "$BASE/api/v1/plans" -H "$AUTH" -H "Content-Type: application/json" -d "$NEWBODY")"
+  echo "create row on published week => http $CT (expect 409)"
+  CT2="$(curl -s -o "$TMP/c2.json" -w '%{http_code}' -X PATCH "$BASE/api/v1/plans/$RID" -H "$AUTH" -H "Content-Type: application/json" -d '{"expected_harvest_kg":50}')"
+  echo "patch row on published week => http $CT2 (expect 409)"
+  CT3="$(curl -s -o "$TMP/c3.json" -w '%{http_code}' -X POST "$BASE/api/v1/plan-weeks/$SMOKE_WEEK/publish" -H "$AUTH" -H "Content-Type: application/json" -d "{\"version\":$PV1}")"
+  echo "publish again => http $CT3 (expect 409)"
+  CT4="$(curl -s -o "$TMP/c4.json" -w '%{http_code}' -X POST "$BASE/api/v1/plan-weeks/$SMOKE_WEEK/unpublish" -H "$AUTH" -H "Content-Type: application/json" -d "{\"version\":$SV0}")"
+  echo "unpublish with stale version => http $CT4 (expect 409)"
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$SMOKE_WEEK/unpublish" -H "$AUTH" -H "Content-Type: application/json" -d "{\"version\":$PV1}" > "$TMP/unpub.json"
+  UV="$(jget "$TMP/unpub.json" 'd["data"]["version"]')"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("unpublish: status", d["status"], "version", d["version"])' "$TMP/unpub.json"
+  curl -sf -X POST "$BASE/api/v1/plans" -H "$AUTH" -H "Content-Type: application/json" -d "$NEWBODY" > "$TMP/row2.json"
+  RID2="$(jget "$TMP/row2.json" 'd["data"]["id"]')"
+  PUBKEY2="smoke-pub2-$(date +%s)"
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$SMOKE_WEEK/publish" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $PUBKEY2" -d "{\"version\":$UV}" > "$TMP/pub2.json"
+  python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("publish#2: version", d["version"], "generated", d["generated_task_ids"], "skipped", d["skipped_tasks"])' "$TMP/pub2.json"
+  PV2="$(jget "$TMP/pub2.json" 'd["data"]["version"]')"
+  curl -sf -X POST "$BASE/api/v1/plan-weeks/$SMOKE_WEEK/unpublish" -H "$AUTH" -H "Content-Type: application/json" -d "{\"version\":$PV2}" > "$TMP/unpub2.json"
+  curl -sf "$BASE/api/v1/plans?week=$SMOKE_WEEK" -H "$AUTH" > "$TMP/ps9.json"
+  python - "$TMP/ps9.json" <<'PY' > "$TMP/end_ids.txt"
+import json,sys
+for r in json.load(open(sys.argv[1]))["data"]["rows"]:
+    print(r["id"])
+PY
+  for rid in $(cat "$TMP/end_ids.txt"); do curl -sf -X DELETE "$BASE/api/v1/plans/$rid" -H "$AUTH" > /dev/null || true; done
+  echo "cleanup: smoke week rows removed, week left as draft"
+else
+  echo "smoke week $SMOKE_WEEK is $SS0 (not draft), skip state machine test"
+fi
+
+say "tasks"
+curl -sf "$BASE/api/v1/tasks" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("tasks:", len(d)); [print(" ", t["id"], t["title"], t["assignee_name"], t["due_date"], t["status"], "overdue" if t["overdue"] else "") for t in d[:6]]'
+
+say "dashboard"
+curl -sf "$BASE/api/v1/dashboard/summary" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps(d, ensure_ascii=False, indent=2))'
+
+say "M1 demands: list / summary / create / replay / delete (draft week unaffected above)"
+curl -sf "$BASE/api/v1/demands" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("entries:", len(d)); [print(" ", e["id"], e["source_label"], e["variety_name"], e["quantity_kg"], "kg", "by", e["created_by_name"]) for e in d[:5]]'
+curl -sf "$BASE/api/v1/demands/summary" -H "$AUTH" > "$TMP/ds0.json"
+TOTAL0="$(jget "$TMP/ds0.json" 'd["data"]["total_kg"]')"
+WEEK0="$(jget "$TMP/ds0.json" 'd["data"]["week"]')"
+DKEY="smoke-demand-$(date +%s)"
+DBODY="$(printf '{"week":"%s","source":"sales","variety_id":1,"quantity_kg":25,"note":"smoke 需求"}' "$WEEK0")"
+curl -sf -X POST "$BASE/api/v1/demands" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $DKEY" -d "$DBODY" > "$TMP/d1.json"
+curl -sf -X POST "$BASE/api/v1/demands" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $DKEY" -d "$DBODY" > "$TMP/d2.json"
+DID1="$(jget "$TMP/d1.json" 'd["data"]["id"]')"
+DID2="$(jget "$TMP/d2.json" 'd["data"]["id"]')"
+echo "demand id first=$DID1 replay=$DID2 idempotent=$([ "$DID1" = "$DID2" ] && echo yes || echo NO)"
+curl -sf -X PATCH "$BASE/api/v1/demands/$DID1" -H "$AUTH" -H "Content-Type: application/json" -d '{"quantity_kg":35}' | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("patched:", d["id"], d["quantity_kg"], "kg")'
+curl -sf -X DELETE "$BASE/api/v1/demands/$DID1" -H "$AUTH" | python -c 'import json,sys; print("deleted:", json.load(sys.stdin)["data"])'
+curl -sf "$BASE/api/v1/demands/summary" -H "$AUTH" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("summary after cleanup: total", d["total_kg"], "entries", d["entry_count"])'
+
+say "SSE + idempotent task create"
+SUBJECT="$(date +%Y-%m-%d)"
+DUE="$(date -d "+2 day" +%Y-%m-%d 2>/dev/null || date -v+2d +%Y-%m-%d)"
+timeout 6 curl -sN "$BASE/api/v1/events?topics=warning,task,rectification" -H "$AUTH" > "$TMP/sse.txt" &
+SSE_PID=$!
+sleep 1
+KEY="smoke-$(date +%s)"
+BODY="$(printf '{"title":"冒烟测试任务 %s","task_type":"田管","assignee_id":3,"checker_id":2,"due_date":"%s","note":"smoke"}' "$SUBJECT" "$DUE")"
+curl -sf -X POST "$BASE/api/v1/tasks" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $KEY" -d "$BODY" > "$TMP/t1.json"
+curl -sf -X POST "$BASE/api/v1/tasks" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $KEY" -d "$BODY" > "$TMP/t2.json"
+ID1="$(jget "$TMP/t1.json" 'd["data"]["id"]')"
+ID2="$(jget "$TMP/t2.json" 'd["data"]["id"]')"
+echo "task id first=$ID1 replay=$ID2 idempotent=$([ "$ID1" = "$ID2" ] && echo yes || echo NO)"
+wait $SSE_PID || true
+say "SSE stream captured"
+head -12 "$TMP/sse.txt"
+
+say "RBAC (worker: read plans ok, manage plans / create task / demand expecting 403)"
+LOGIN_W="$(printf '{"username":"worker","password":"%s"}' "$PASSWORD")"
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "$LOGIN_W" > "$TMP/login_w.json"
+TOKEN_W="$(jget "$TMP/login_w.json" 'd["data"]["token"]')"
+CODE_PLAN="$(curl -s -o "$TMP/w0.json" -w '%{http_code}' "$BASE/api/v1/plans" -H "Authorization: Bearer $TOKEN_W")"
+echo "worker GET plans http=$CODE_PLAN (expect 200)"
+CODE="$(curl -s -o "$TMP/w.json" -w '%{http_code}' -X POST "$BASE/api/v1/tasks" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d "$BODY")"
+echo "task http=$CODE body=$(cat "$TMP/w.json")"
+CODE2="$(curl -s -o "$TMP/w2.json" -w '%{http_code}' -X POST "$BASE/api/v1/demands" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"week":"2026-W52","source":"sales","variety_id":1,"quantity_kg":5}')"
+echo "demand http=$CODE2 body=$(cat "$TMP/w2.json")"
+CODE3="$(curl -s -o "$TMP/w3.json" -w '%{http_code}' -X POST "$BASE/api/v1/plan-weeks/$NEXTWEEK/publish" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"version":1}')"
+echo "publish plan http=$CODE3 body=$(cat "$TMP/w3.json")"
+
+say "M3 upload image (multipart) + static access + sha256 dedup + invalid reject"
+python - ".smoke-tmp/field.png" <<'PY'
+import base64,sys
+# 1x1 PNG
+open(sys.argv[1],'wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))
+PY
+UPCODE="$(curl -s -o "$TMP/up1.json" -w '%{http_code}' -X POST "$BASE/api/v1/uploads" -H "$AUTH" -F "file=@.smoke-tmp/field.png;type=image/png")"
+echo "upload http=$UPCODE (expect 201)"
+UPURL="$(jget "$TMP/up1.json" 'd["data"]["url"]')"
+UPSHA="$(jget "$TMP/up1.json" 'd["data"]["sha256"]')"
+echo "uploaded url=$UPURL sha256=$UPSHA"
+UPSTAT="$(curl -s -o /dev/null -w '%{http_code}' "$BASE$UPURL")"
+echo "static GET $UPURL => http $UPSTAT (expect 200)"
+test "$UPSTAT" = "200"
+curl -sf -X POST "$BASE/api/v1/uploads" -H "$AUTH" -F "file=@.smoke-tmp/field.png;type=image/png" > "$TMP/up2.json"
+UPSHA2="$(jget "$TMP/up2.json" 'd["data"]["sha256"]')"
+UPURL2="$(jget "$TMP/up2.json" 'd["data"]["url"]')"
+echo "dedup same url=$([ "$UPURL" = "$UPURL2" ] && echo yes || echo NO) sha=$([ "$UPSHA" = "$UPSHA2" ] && echo yes || echo NO)"
+echo "not an image" > "$TMP/not.txt"
+UPBAD="$(curl -s -o "$TMP/upbad.json" -w '%{http_code}' -X POST "$BASE/api/v1/uploads" -H "$AUTH" -F "file=@.smoke-tmp/not.txt")"
+echo "upload txt http=$UPBAD (expect 400) body=$(cat "$TMP/upbad.json")"
+
+say "M3 execution record: auto batch code + photo + duplicate batch 409 + edit/delete"
+TODAY="$(date +%Y-%m-%d)"
+SKEY="smoke-m3-task-$(date +%s)"
+SBODY="$(printf '{"title":"冒烟执行任务 %s","task_type":"田管","assignee_id":3,"due_date":"%s","note":"smoke-m3"}' "$(date +%s)" "$TODAY")"
+curl -sf -X POST "$BASE/api/v1/tasks" -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $SKEY" -d "$SBODY" > "$TMP/m3task.json"
+M3TID="$(jget "$TMP/m3task.json" 'd["data"]["id"]')"
+echo "smoke task #$M3TID"
+EBODY="$(python - "$TODAY" "${UPURL#/}" <<'PY'
+import json,sys
+print(json.dumps({"batch_code":"","input_items":"复合肥 2kg","photos":["/"+sys.argv[2]],"work_date":sys.argv[1],"quantity_kg":3.5}))
+PY
+)"
+EKEY="smoke-m3-exec-$(date +%s)"
+curl -sf -X POST "$BASE/api/v1/tasks/$M3TID/executions" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -H "Idempotency-Key: $EKEY" -d "$EBODY" > "$TMP/ex1.json"
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("execution:", d["id"], "batch", d["batch_code"], "date", d["work_date"], "qty", d["quantity_kg"], "photos", len(d["photos"]), "by", d["recorded_by_name"]); assert d["batch_code"].startswith("SC-")' "$TMP/ex1.json"
+EXID="$(jget "$TMP/ex1.json" 'd["data"]["id"]')"
+BATCH1="$(jget "$TMP/ex1.json" 'd["data"]["batch_code"]')"
+DUPBODY="$(python -c 'import json,sys; print(json.dumps({"batch_code":sys.argv[1],"work_date":sys.argv[2],"quantity_kg":1}))' "$BATCH1" "$TODAY")"
+DUPCODE="$(curl -s -o "$TMP/exdup.json" -w '%{http_code}' -X POST "$BASE/api/v1/tasks/$M3TID/executions" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d "$DUPBODY")"
+echo "duplicate batch_code => http $DUPCODE (expect 409) body=$(cat "$TMP/exdup.json")"
+TASKS_W="$(curl -sf "$BASE/api/v1/tasks" -H "Authorization: Bearer $TOKEN_W")"
+echo "$TASKS_W" > "$TMP/tw.json"
+python - "$TMP/tw.json" "$M3TID" <<'PY'
+import json,sys
+tasks=json.load(open(sys.argv[1]))["data"]; tid=int(sys.argv[2])
+t=[x for x in tasks if x["id"]==tid][0]
+print("task after exec:", t["status"], "exec_count", t["execution_count"], "executed_kg", t["executed_kg"], "last", t["last_execution_date"])
+assert t["status"]=="in_progress" and t["execution_count"]>=1
+PY
+curl -sf "$BASE/api/v1/executions?task_id=$M3TID" -H "Authorization: Bearer $TOKEN_W" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("executions by task:", len(d), [e["batch_code"] for e in d])'
+curl -sf -X PATCH "$BASE/api/v1/executions/$EXID" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"quantity_kg":5,"abnormal":"叶片轻微发黄"}' > "$TMP/exupd.json"
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("patched execution:", d["id"], "qty", d["quantity_kg"], "abnormal", d["abnormal"])' "$TMP/exupd.json"
+
+say "M3 task status transitions + reopen permission + execution delete"
+curl -s -o "$TMP/st1.json" -w 'worker start/complete => http %{http_code}\n' -X PATCH "$BASE/api/v1/tasks/$M3TID/status" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"status":"done"}'
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("task status:", d["status"], "completed_at:", d.get("completed_at")); assert d["status"]=="done" and d.get("completed_at")' "$TMP/st1.json"
+REOPEN_CODE="$(curl -s -o "$TMP/st2.json" -w '%{http_code}' -X PATCH "$BASE/api/v1/tasks/$M3TID/status" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"status":"in_progress"}')"
+echo "worker reopen done task => http $REOPEN_CODE (expect 403)"
+curl -sf -X PATCH "$BASE/api/v1/tasks/$M3TID/status" -H "$AUTH" -H "Content-Type: application/json" -d '{"status":"in_progress"}' | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("boss reopen:", d["status"]); assert d["status"]=="in_progress"'
+curl -sf -X DELETE "$BASE/api/v1/executions/$EXID" -H "Authorization: Bearer $TOKEN_W" | python -c 'import json,sys; print("deleted execution:", json.load(sys.stdin)["data"])'
+
+say "M3 RBAC: inspector upload allowed for inspection, execution denied; employee sees own scope"
+LOGIN_I="$(printf '{"username":"inspector","password":"%s"}' "$PASSWORD")"
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "$LOGIN_I" > "$TMP/login_i.json"
+TOKEN_I="$(jget "$TMP/login_i.json" 'd["data"]["token"]')"
+INSPUID="$(jget "$TMP/login_i.json" 'd["data"]["user"]["id"]')"
+IUP="$(curl -s -o "$TMP/iup.json" -w '%{http_code}' -X POST "$BASE/api/v1/uploads" -H "Authorization: Bearer $TOKEN_I" -F "file=@.smoke-tmp/field.png;type=image/png")"
+echo "inspector upload => http $IUP (expect 201)"
+IEX="$(curl -s -o "$TMP/iex.json" -w '%{http_code}' -X POST "$BASE/api/v1/tasks/$M3TID/executions" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" -d "{\"work_date\":\"$TODAY\"}")"
+echo "inspector create execution => http $IEX (expect 403)"
+IGET="$(curl -s -o "$TMP/iget.json" -w '%{http_code}' "$BASE/api/v1/executions" -H "Authorization: Bearer $TOKEN_I")"
+echo "inspector list executions => http $IGET (expect 200)"
+LOGIN_E="$(printf '{"username":"employee","password":"%s"}' "$PASSWORD")"
+curl -sf -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d "$LOGIN_E" > "$TMP/login_e.json"
+TOKEN_E="$(jget "$TMP/login_e.json" 'd["data"]["token"]')"
+EMPUID="$(jget "$TMP/login_e.json" 'd["data"]["user"]["id"]')"
+curl -sf "$BASE/api/v1/tasks" -H "Authorization: Bearer $TOKEN_E" > "$TMP/et.json"
+python - "$TMP/et.json" "$EMPUID" <<'PY'
+import json,sys
+tasks=json.load(open(sys.argv[1]))["data"]; uid=int(sys.argv[2])
+print("employee visible tasks:", len(tasks))
+assert all(t["assignee_id"]==uid for t in tasks), "employee must only see own tasks"
+PY
+curl -sf "$BASE/api/v1/executions" -H "Authorization: Bearer $TOKEN_E" | python -c 'import json,sys; d=json.load(sys.stdin)["data"]; print("employee visible executions:", len(d)); assert len(d)==0'
+
+say "M4 inspection: all-pass auto closed + fail requires remark + future date rejected + role guards"
+DUE2="$(date -d "+2 day" +%Y-%m-%d 2>/dev/null || date -v+2d +%Y-%m-%d)"
+TOMORROW="$(date -d "+1 day" +%Y-%m-%d 2>/dev/null || date -v+1d +%Y-%m-%d)"
+python - "$TMP/ins_ok.json" <<'PY'
+import json,sys
+json.dump({"check_type":"daily","title":"冒烟检查（全部通过）","items":[{"name":"环境与设施卫生","result":"pass"},{"name":"病虫害情况","result":"na"}]}, open(sys.argv[1],"w",encoding="utf-8"), ensure_ascii=False)
+PY
+curl -sf -X POST "$BASE/api/v1/inspections" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-m4-ok-$(date +%s)" --data-binary @"$TMP/ins_ok.json" > "$TMP/ins1.json"
+IN1="$(jget "$TMP/ins1.json" 'd["data"]["id"]')"
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("all-pass inspection:", d["id"], d["status"], "fail", d["fail_count"], "items", d["item_count"]); assert d["status"]=="closed" and d["fail_count"]==0' "$TMP/ins1.json"
+python - "$TMP/ins_bad.json" "$TOMORROW" <<'PY'
+import json,sys
+json.dump({"check_type":"daily","title":"冒烟异常无说明","items":[{"name":"病虫害情况","result":"fail"}]}, open(sys.argv[1],"w",encoding="utf-8"), ensure_ascii=False)
+json.dump({"check_type":"daily","title":"冒烟未来日期","check_date":sys.argv[2],"items":[{"name":"环境与设施卫生","result":"pass"}]}, open(sys.argv[1]+".future","w",encoding="utf-8"), ensure_ascii=False)
+PY
+CODE_NOREMARK="$(curl -s -o "$TMP/ins_badr.json" -w '%{http_code}' -X POST "$BASE/api/v1/inspections" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" --data-binary @"$TMP/ins_bad.json")"
+echo "inspection fail without remark => http $CODE_NOREMARK (expect 400) body=$(cat "$TMP/ins_badr.json")"
+CODE_FUTURE="$(curl -s -o "$TMP/ins_fut.json" -w '%{http_code}' -X POST "$BASE/api/v1/inspections" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" --data-binary @"$TMP/ins_bad.json.future")"
+echo "inspection future date => http $CODE_FUTURE (expect 400)"
+CODE_WINSP="$(curl -s -o "$TMP/ins_w.json" -w '%{http_code}' -X POST "$BASE/api/v1/inspections" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" --data-binary @"$TMP/ins_ok.json")"
+echo "worker create inspection => http $CODE_WINSP (expect 403)"
+
+say "M4 rectification: item-level 409 / photos carried / worker rectify / inspector review / auto close"
+python - "$TMP/ins_fail.json" "$UPURL" <<'PY'
+import json,sys
+json.dump({"check_type":"daily","title":"冒烟检查（发现异常）","plot_id":1,"target_user_id":3,"note":"smoke-m4","photos":[sys.argv[2]],
+ "items":[{"name":"环境与设施卫生","result":"pass"},{"name":"病虫害情况","result":"fail","remark":"叶片发现蚜虫，部分叶面发黄"}]},
+ open(sys.argv[1],"w",encoding="utf-8"), ensure_ascii=False)
+PY
+curl -sf -X POST "$BASE/api/v1/inspections" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-m4-fail-$(date +%s)" --data-binary @"$TMP/ins_fail.json" > "$TMP/ins2.json"
+IN2="$(jget "$TMP/ins2.json" 'd["data"]["id"]')"
+python - "$TMP/ins2.json" "$TMP/item2.txt" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+assert d["status"]=="open" and d["fail_count"]==1 and len(d["photos"])==1 and d["target_user_id"]==3
+it=[x for x in d["items"] if x["result"]=="fail"][0]
+open(sys.argv[2],"w").write(str(it["id"]))
+print("fail inspection:", d["id"], d["status"], "fail item", it["id"], "photos", len(d["photos"]))
+PY
+ITEM2="$(cat "$TMP/item2.txt")"
+python - "$TMP/rect_body.json" "$IN2" "$ITEM2" "$DUE2" <<'PY'
+import json,sys
+json.dump({"inspection_id":int(sys.argv[2]),"item_id":int(sys.argv[3]),"title":"冒烟整改：蚜虫防治","issue":"叶片蚜虫","requirement":"当日喷药并复查","assignee_id":3,"due_date":sys.argv[4]}, open(sys.argv[1],"w",encoding="utf-8"), ensure_ascii=False)
+PY
+curl -sf -X POST "$BASE/api/v1/rectifications" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" -H "Idempotency-Key: smoke-m4-rect-$(date +%s)" --data-binary @"$TMP/rect_body.json" > "$TMP/rect1.json"
+RID1="$(jget "$TMP/rect1.json" 'd["data"]["id"]')"
+python - "$TMP/rect1.json" "$INSPUID" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+assert d["status"]=="pending" and d["assignee_id"]==3 and d["reviewer_id"]==int(sys.argv[2]) and len(d["photos"])==1 and d["item_name"]=="病虫害情况"
+print("rectification:", d["id"], d["status"], "assignee", d["assignee_name"], "reviewer", d["reviewer_name"], "due", d["due_date"], "photos", len(d["photos"]))
+PY
+CODE_DUP="$(curl -s -o "$TMP/rect_dup.json" -w '%{http_code}' -X POST "$BASE/api/v1/rectifications" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" --data-binary @"$TMP/rect_body.json")"
+echo "duplicate rectification for same item => http $CODE_DUP (expect 409) body=$(cat "$TMP/rect_dup.json")"
+CODE_WRECT="$(curl -s -o "$TMP/rect_w.json" -w '%{http_code}' -X POST "$BASE/api/v1/rectifications" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" --data-binary @"$TMP/rect_body.json")"
+echo "worker create rectification => http $CODE_WRECT (expect 403)"
+CODE_EMPTY="$(curl -s -o "$TMP/rect_emp.json" -w '%{http_code}' -X PATCH "$BASE/api/v1/rectifications/$RID1/rectify" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"rectify_note":"  "}')"
+echo "worker rectify empty note => http $CODE_EMPTY (expect 400)"
+RUP="$(curl -s -o "$TMP/rup.json" -w '%{http_code}' -X POST "$BASE/api/v1/uploads" -H "Authorization: Bearer $TOKEN_W" -F "file=@.smoke-tmp/field.png;type=image/png")"
+echo "worker upload rectify photo => http $RUP (expect 201)"
+curl -sf -X PATCH "$BASE/api/v1/rectifications/$RID1/rectify" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d "{\"rectify_note\":\"已完成喷药处理\",\"rectify_photos\":[\"$UPURL\"]}" > "$TMP/rect_sub.json"
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("submitted:", d["status"], "by", d["rectified_by_name"], "photos", len(d["rectify_photos"])); assert d["status"]=="submitted" and d["rectified_by"]==3' "$TMP/rect_sub.json"
+CODE_RESUB="$(curl -s -o "$TMP/rect_resub.json" -w '%{http_code}' -X PATCH "$BASE/api/v1/rectifications/$RID1/rectify" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"rectify_note":"重复提交"}')"
+echo "resubmit => http $CODE_RESUB (expect 409)"
+CODE_WREV="$(curl -s -o "$TMP/rect_wrev.json" -w '%{http_code}' -X PATCH "$BASE/api/v1/rectifications/$RID1/review" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"approved":true}')"
+echo "worker review => http $CODE_WREV (expect 403)"
+curl -sf -X PATCH "$BASE/api/v1/rectifications/$RID1/review" -H "Authorization: Bearer $TOKEN_I" -H "Content-Type: application/json" -d '{"approved":true,"review_note":"复查通过"}' > "$TMP/rect_closed.json"
+python -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; print("reviewed:", d["status"], "by", d["reviewed_by_name"], "on_time", not d["overdue"]); assert d["status"]=="closed" and d["reviewed_at"]' "$TMP/rect_closed.json"
+curl -sf "$BASE/api/v1/inspections" -H "Authorization: Bearer $TOKEN_I" > "$TMP/ins_list.json"
+python - "$TMP/ins_list.json" "$IN2" <<'PY'
+import json,sys
+d=[x for x in json.load(open(sys.argv[1]))["data"] if x["id"]==int(sys.argv[2])][0]
+print("inspection after close:", d["status"], "rect", d["rect_closed"], "/", d["rect_total"])
+assert d["status"]=="closed" and d["rect_total"]==1 and d["rect_closed"]==1
+PY
+CODE_RECLOSE="$(curl -s -o "$TMP/rect_rc.json" -w '%{http_code}' -X PATCH "$BASE/api/v1/rectifications/$RID1/rectify" -H "Authorization: Bearer $TOKEN_W" -H "Content-Type: application/json" -d '{"rectify_note":"已销项再提交"}')"
+echo "rectify closed => http $CODE_RECLOSE (expect 409)"
+CODE_DELCLOSED="$(curl -s -o "$TMP/rect_delc.json" -w '%{http_code}' -X DELETE "$BASE/api/v1/rectifications/$RID1" -H "$AUTH")"
+echo "delete closed rectification => http $CODE_DELCLOSED (expect 409)"
+CODE_DELIN2="$(curl -s -o "$TMP/in_del2.json" -w '%{http_code}' -X DELETE "$BASE/api/v1/inspections/$IN2" -H "$AUTH")"
+echo "delete closed inspection (cascades closed rect) => http $CODE_DELIN2 (expect 200)"
+CODE_DELIN1="$(curl -s -o "$TMP/in_del1.json" -w '%{http_code}' -X DELETE "$BASE/api/v1/inspections/$IN1" -H "$AUTH")"
+echo "delete all-pass inspection => http $CODE_DELIN1 (expect 200)"
+
+say "M4 dashboard rectification metrics"
+curl -sf "$BASE/api/v1/dashboard/summary?week=$WEEK" -H "$AUTH" > "$TMP/dash_m4.json"
+python - "$TMP/dash_m4.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))["data"]
+print("rect metrics: on_time_rate=%.2f total=%d closed=%d open=%d submitted=%d overdue=%d" % (
+ d["rect_on_time_rate"], d["rect_total"], d["rect_closed"], d["rect_open"], d["rect_submitted"], d["rect_overdue"]))
+assert d["rect_total"]==d["rect_open"]+d["rect_closed"]
+assert 0<=d["rect_on_time_rate"]<=1
+print("warnings:", d["warnings"])
+PY
